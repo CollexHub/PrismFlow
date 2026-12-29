@@ -26,15 +26,15 @@ plutil -p build/PrismFlow.xcframework/Info.plist
 find build/PrismFlow.xcframework -name default.metallib -exec shasum -a 256 {} +
 ```
 
-The [build script](../scripts/build-xcframework.sh) archives Release frameworks with `BUILD_LIBRARY_FOR_DISTRIBUTION=YES` and `CODE_SIGNING_ALLOWED=NO`. These measurements describe a local build. Rebuild from source for your own distribution. No signed release or candidate ZIP ships in this repository.
+The [build script](../scripts/build-xcframework.sh) archives Release frameworks with `BUILD_LIBRARY_FOR_DISTRIBUTION=YES` and `CODE_SIGNING_ALLOWED=NO`. These measurements describe a local build of the PF-prefixed sources at `64d5549`. Rebuild from source for your own distribution. No signed release or candidate ZIP ships in this repository.
 
 | Slice | Architectures | Bytes in `default.metallib` | Public Swift interfaces |
 | --- | --- | ---: | ---: |
-| iOS | arm64 | 159,932 | 1 |
-| iOS Simulator | arm64, x86_64 | 160,604 | 2 |
-| macOS | arm64 | 160,108 | 1 |
-| visionOS | arm64 | 159,980 | 1 |
-| visionOS Simulator | arm64, x86_64 | 160,668 | 2 |
+| iOS | arm64 | 159,744 | 1 |
+| iOS Simulator | arm64, x86_64 | 160,464 | 2 |
+| macOS | arm64 | 159,984 | 1 |
+| visionOS | arm64 | 159,824 | 1 |
+| visionOS Simulator | arm64, x86_64 | 160,480 | 2 |
 
 All five libraries contain the 26 entry-point names from the [shader sources](../PrismFlow/Shaders/). The [custom highlight mask](../Examples/Swift/HighlightMask.swift) compiles its own shader at runtime. Inspect an independent host with `otool -L` to verify framework linkage. Follow the [host export example](render-recipe-migration.md#host-export-and-flutter) for the macOS command.
 
