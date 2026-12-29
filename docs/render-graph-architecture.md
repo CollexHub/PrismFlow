@@ -1,8 +1,8 @@
 # PrismFlow render graph design
 
-> **Design proposal.** This document explores an explicit graph API for Metal rendering. `MavFilterGraph`, `MavGraphSession`, the `-->` operator, graph node types, and their Swift examples are design sketches. They have no compilation or runtime guarantees. The performance figures below are test targets.
+> **Design proposal.** This document explores an explicit graph API for Metal rendering. `PFFilterGraph`, `PFGraphSession`, the `-->` operator, graph node types, and their Swift examples are design sketches. They have no compilation or runtime guarantees. The performance figures below are test targets.
 >
-> **For integration today**, start with the [SDK guide](../README.md), [MavRenderRecipe](../PrismFlow/API/MavRenderRecipe.swift), [MavRenderSession](../PrismFlow/API/MavRenderSession.swift), and the [Swift workflow](../Examples/Swift/RecipeWorkflow.swift). The current implementation expresses dependencies through recipe inputs. See the [implementation roadmap](render-recipe-implementation-schedule.md) and [release candidate report](render-recipe-release-candidate.md) for scope and open checks.
+> **For integration today**, start with the [SDK guide](../README.md), [PFRenderRecipe](../PrismFlow/API/PFRenderRecipe.swift), [PFRenderSession](../PrismFlow/API/PFRenderSession.swift), and the [Swift workflow](../Examples/Swift/RecipeWorkflow.swift). The current implementation expresses dependencies through recipe inputs. See the [implementation roadmap](render-recipe-implementation-schedule.md) and [release candidate report](render-recipe-release-candidate.md) for scope and open checks.
 
 A camera app could run low-light enhancement (LLIE), highlight compensation (HLC), and a lookup table (LUT) once per frame and share the result across preview, recording, and still capture. A focus algorithm could read the original luma at the same time. The app would describe these dependencies, leaving GPU scheduling to PrismFlow.
 
@@ -31,14 +31,14 @@ The proposed API separates graph construction, startup, and frame submission. Th
 
 ```swift
 // Create and bind the view on MainActor during setup.
-let renderer = try MavRenderer()
-let previewView = MavPreviewView(renderer: renderer)
-let graph = MavFilterGraph()
+let renderer = try PFRenderer()
+let previewView = PFPreviewView(renderer: renderer)
+let graph = PFFilterGraph()
 
 let input = graph.frameInput(id: "camera")
-let exposure = graph.add(MavExposureFilter(ev: 0.5), id: "exposure")
-let contrast = graph.add(MavContrastFilter(contrast: 1.2), id: "contrast")
-let saturation = graph.add(MavSaturationFilter(saturation: 1.1), id: "saturation")
+let exposure = graph.add(PFExposureFilter(ev: 0.5), id: "exposure")
+let contrast = graph.add(PFContrastFilter(contrast: 1.2), id: "contrast")
+let saturation = graph.add(PFSaturationFilter(saturation: 1.1), id: "saturation")
 let preview = graph.previewOutput(id: "preview")
 
 input --> exposure --> contrast --> saturation --> preview
@@ -57,7 +57,7 @@ Add `previewView` to the screen. Submit from the capture queue without spawning 
 
 ```swift
 // The host camera adapter supplies the pixel buffer, timing, and color metadata.
-let frame = MavImageFrame(
+let frame = PFImageFrame(
     pixelBuffer: pixelBuffer,
     fallback: knownColor,
     timestamp: timestamp,
@@ -79,11 +79,11 @@ The host implements the tracking and error handlers. Once the session accepts a 
 ### 1.2 One input for preview, recording, and snapshots
 
 ```swift
-let graph = MavFilterGraph()
+let graph = PFFilterGraph()
 let input = graph.frameInput(id: "camera")
-let llie = graph.add(MavLLIEFilter(), id: "lowLight")
-let hlc = graph.add(MavHLCFilter(), id: "headlights")
-let lut = graph.add(MavLUTFilter(id: "film"), id: "look")
+let llie = graph.add(PFLLIEFilter(), id: "lowLight")
+let hlc = graph.add(PFHLCFilter(), id: "headlights")
+let lut = graph.add(PFLUTFilter(id: "film"), id: "look")
 
 let preview = graph.previewOutput(id: "view")
 let video = graph.videoOutput(id: "record", size: .source)
@@ -140,8 +140,8 @@ Snapshots only contain pixels available in the input. For a full-resolution phot
 ### 1.3 Independent analysis of the source
 
 ```swift
-let histogram = graph.add(MavHistogramOperation(), id: "histogram")
-let focus = graph.add(MavLTAOperation(), id: "focus")
+let histogram = graph.add(PFHistogramOperation(), id: "histogram")
+let focus = graph.add(PFLTAOperation(), id: "focus")
 let histogramResult = graph.analysisOutput(id: "distribution")
 let focusResult = graph.analysisOutput(id: "suggestion")
 
@@ -159,8 +159,8 @@ This separate example reuses the declarations above. With NV12, histogram and lo
 ```swift
 let backCamera = graph.frameInput(id: "backCamera")
 let frontCamera = graph.frameInput(id: "frontCamera")
-let beauty = graph.add(MavBeautyFilter(), id: "portrait")
-let composite = graph.add(MavCompositeFilter(), id: "pip")
+let beauty = graph.add(PFBeautyFilter(), id: "portrait")
+let composite = graph.add(PFCompositeFilter(), id: "pip")
 
 frontCamera --> beauty
 graph.connect(backCamera.output, to: composite.background)
@@ -174,7 +174,7 @@ Use the rear camera as the clock and match front frames by timestamp. On a miss,
 ### 1.5 A compound filter
 
 ```swift
-let blur = graph.add(MavBackgroundBlurFilter(radius: 15), id: "portraitBlur")
+let blur = graph.add(PFBackgroundBlurFilter(radius: 15), id: "portraitBlur")
 input --> blur --> preview
 ```
 
@@ -194,25 +194,25 @@ A mask value of 1 preserves the sharp foreground. An internal subgraph or an ext
 
 | Layer | Proposed types | Responsibility |
 | --- | --- | --- |
-| Public API | `MavRenderer`, `MavGraphSession`, `MavRenderRecipe`, `MavFilterGraph`, `MavPreviewView` | Device selection, configuration, bindings, submission, delivery |
+| Public API | `PFRenderer`, `PFGraphSession`, `PFRenderRecipe`, `PFFilterGraph`, `PFPreviewView` | Device selection, configuration, bindings, submission, delivery |
 | Model | Nodes, ports, edges, groups, descriptors | Connections, parameters, references, composition |
-| Compiler | `MavGraphCompiler`, `MavResourcePlanner`, `MavRenderPlan` | Validation, expansion, ordering, format inference, resource slots |
-| Execution | `MavGraphExecutor`, `MavRenderJob`, `MavRenderScheduler` | Frame matching, snapshots, scheduling, encoding, delivery |
+| Compiler | `PFGraphCompiler`, `PFResourcePlanner`, `PFRenderPlan` | Validation, expansion, ordering, format inference, resource slots |
+| Execution | `PFGraphExecutor`, `PFRenderJob`, `PFRenderScheduler` | Frame matching, snapshots, scheduling, encoding, delivery |
 | Algorithms | Operations, passes, plug-ins | Inputs, outputs, GPU steps, per-frame parameter bindings |
-| Metal runtime | `MavMetalContext`, pipeline cache, texture and buffer pools, resource store | Device resources, encoding dependencies, reclamation |
+| Metal runtime | `PFMetalContext`, pipeline cache, texture and buffer pools, resource store | Device resources, encoding dependencies, reclamation |
 
 ```mermaid
 flowchart TD
-    R["MavRenderRecipe"] --> A["MavRecipeGraphBuilder"]
-    A --> D["Immutable MavGraphDescriptor"]
-    G["MavFilterGraph"] --> D
+    R["PFRenderRecipe"] --> A["PFRecipeGraphBuilder"]
+    A --> D["Immutable PFGraphDescriptor"]
+    G["PFFilterGraph"] --> D
     J["Saved JSON"] --> D
-    D --> C["MavGraphCompiler"]
+    D --> C["PFGraphCompiler"]
     O["Built-in and external algorithms"] --> C
-    C --> P["MavRenderPlan"]
-    P --> X["MavGraphExecutor"]
-    S["MavGraphSession"] --> X
-    X --> B["MavRenderJob"]
+    C --> P["PFRenderPlan"]
+    P --> X["PFGraphExecutor"]
+    S["PFGraphSession"] --> X
+    X --> B["PFRenderJob"]
     T["Metal device, caches, and pools"] --> B
     B --> Y["GPU completion and delivery"]
 ```
@@ -225,22 +225,22 @@ Descriptors are portable. Plans depend on a device and concrete input and output
 
 | Proposed type | Responsibility |
 | --- | --- |
-| `MavGraphNode` | Identity, parameters, ports, and lifecycle |
-| `MavSourceNode` | External frames or static resources |
-| `MavConsumerNode` | Accepted upstream data |
-| `MavOperationNode` | Consume and produce data in one or more passes |
-| `MavFilterNode` | Image input and output |
-| `MavBlendNode` | Named background, foreground, mask, and blend policy |
-| `MavFilterGroup` | Stable external ports around an expandable subgraph |
-| `MavAnalysisNode` | Statistics, candidate regions, and confidence |
-| `MavOutputNode` | Target specification, delivery policy, and consumer binding |
-| `MavHistoryNode` | Temporal read, write, and reset rules |
+| `PFGraphNode` | Identity, parameters, ports, and lifecycle |
+| `PFSourceNode` | External frames or static resources |
+| `PFConsumerNode` | Accepted upstream data |
+| `PFOperationNode` | Consume and produce data in one or more passes |
+| `PFFilterNode` | Image input and output |
+| `PFBlendNode` | Named background, foreground, mask, and blend policy |
+| `PFFilterGroup` | Stable external ports around an expandable subgraph |
+| `PFAnalysisNode` | Statistics, candidate regions, and confidence |
+| `PFOutputNode` | Target specification, delivery policy, and consumer binding |
+| `PFHistoryNode` | Temporal read, write, and reset rules |
 
 Compose roles with protocols. The builder holds lightweight handles and records edges by ID. Nodes need neither strong references to each other nor recursive calls to downstream renderers.
 
 ### 3.2 Identity, parameters, and bypass
 
-Each node has a stable `id: MavNodeID` for updates, diagnostics, and history isolation. A registry key such as `io.github.collexhub.PrismFlow.filter.exposure.v1` identifies its `typeID`. The descriptor also stores `name`, schema `version`, directed `inputs` and `outputs`, validated serializable `parameters`, `isEnabled`, `bypass`, and a `statePolicy` with invalidation conditions.
+Each node has a stable `id: PFNodeID` for updates, diagnostics, and history isolation. A registry key such as `io.github.collexhub.PrismFlow.filter.exposure.v1` identifies its `typeID`. The descriptor also stores `name`, schema `version`, directed `inputs` and `outputs`, validated serializable `parameters`, `isEnabled`, `bypass`, and a `statePolicy` with invalidation conditions.
 
 In `input → exposure_001(+1 EV) → LUT → exposure_002(−0.5 EV)`, the two exposure instances may share a pipeline state. Their identity, parameters, and history remain separate. Matching types alone never justify merging operations.
 
@@ -271,7 +271,7 @@ Describe each port's name, direction, semantics, format, size relationship, colo
 | BLC Meter | `source: image`, ROI | `low: meterGuide`, `partials: buffer` |
 | LTA | Source luma, ROI | `suggestion: metadata` |
 
-Typed Swift ports such as `MavInputPort<Value>` and `MavOutputPort<Value>` distinguish `MavImageValue`, `MavMaskValue`, and `MavBufferValue`. Validate every restored JSON connection even if Swift generics catch mistakes at build time.
+Typed Swift ports such as `PFInputPort<Value>` and `PFOutputPort<Value>` distinguish `PFImageValue`, `PFMaskValue`, and `PFBufferValue`. Validate every restored JSON connection even if Swift generics catch mistakes at build time.
 
 ## 5. Connections and updates
 
@@ -315,10 +315,10 @@ Version every update. Related parameters can share a single snapshot. Validate a
 
 | Type | Created | Contents |
 | --- | --- | --- |
-| `MavFilterGraph` | During editing | Mutable reference-type builder with handles and connections |
-| `MavGraphDescriptor` | On `build()` | Immutable `Codable` and `Sendable` graph definition |
-| `MavRenderPlan` | During preparation or after a specification change | Reusable device-specific plan |
-| `MavRenderJob` | Once per frame or synchronized frame set | Command buffer, snapshots, temporary resources, delivery context |
+| `PFFilterGraph` | During editing | Mutable reference-type builder with handles and connections |
+| `PFGraphDescriptor` | On `build()` | Immutable `Codable` and `Sendable` graph definition |
+| `PFRenderPlan` | During preparation or after a specification change | Reusable device-specific plan |
+| `PFRenderJob` | Once per frame or synchronized frame set | Command buffer, snapshots, temporary resources, delivery context |
 
 This minimal exposure graph illustrates the proposed JSON archive. Registered types and versions define port schemas. Custom groups also save their external ports and internal mappings.
 
@@ -408,27 +408,27 @@ Keep timestamps, slider values, and actual textures out of the structural key. C
 
 A node describes a feature, a group encapsulates an expandable graph, and a pass specifies one GPU operation. Exposure typically needs one compute pass. A separable Gaussian blur needs horizontal and vertical passes or a validated MPS implementation. Backlight compensation (BLC) needs metering, reduction, exposure estimation, smoothing, and compensation. A background blur group adds mask acquisition, alignment, and blending.
 
-Retain the [MavRenderJob](../PrismFlow/Pipeline/MavRenderJob.swift) convenience path for image filters with multiple inputs, an output at `texture(1)`, and dispatch based on output dimensions. More general work requires explicit descriptors.
+Retain the [PFRenderJob](../PrismFlow/Pipeline/PFRenderJob.swift) convenience path for image filters with multiple inputs, an output at `texture(1)`, and dispatch based on output dimensions. More general work requires explicit descriptors.
 
 ### 7.2 Resource declarations
 
 | Proposed pass | Purpose |
 | --- | --- |
-| `MavComputePass` | Custom kernels with textures and buffers |
-| `MavRenderPass` | Vertex and fragment stages, attachments, blending |
-| `MavBlitPass` | Copies, fills, initialization |
-| `MavMPSPass` | Metal Performance Shaders encoded into the assigned command buffer |
-| `MavReductionPass` | One-dimensional or multilevel reductions |
-| `MavReadbackPass` | On-demand CPU image or metadata access after completion |
-| `MavPresentPass` | Draw to and present a drawable |
+| `PFComputePass` | Custom kernels with textures and buffers |
+| `PFRenderPass` | Vertex and fragment stages, attachments, blending |
+| `PFBlitPass` | Copies, fills, initialization |
+| `PFMPSPass` | Metal Performance Shaders encoded into the assigned command buffer |
+| `PFReductionPass` | One-dimensional or multilevel reductions |
+| `PFReadbackPass` | On-demand CPU image or metadata access after completion |
+| `PFPresentPass` | Draw to and present a drawable |
 
-A `MavPassDescriptor` records name, node path, kind, pipeline, resources, binding indices, parameter layout, dispatch, and extra allocations. Read/write declarations must cover actual textures, buffers, attachments, and history. Give each output one producer and a distinct destination by default. In-place operations require explicit constraints and validation.
+A `PFPassDescriptor` records name, node path, kind, pipeline, resources, binding indices, parameter layout, dispatch, and extra allocations. Read/write declarations must cover actual textures, buffers, attachments, and history. Give each output one producer and a distinct destination by default. In-place operations require explicit constraints and validation.
 
-A `MavPassContext` lives for one encoding phase. The executor supplies resources and controls encoders, dependencies, and submission. Algorithms must release borrowed encoders and working textures before the next frame.
+A `PFPassContext` lives for one encoding phase. The executor supplies resources and controls encoders, dependencies, and submission. Algorithms must release borrowed encoders and working textures before the next frame.
 
 ### 7.3 Dispatch policies
 
-| `MavDispatchPolicy` | Purpose |
+| `PFDispatchPolicy` | Purpose |
 | --- | --- |
 | `image2D` | Per-pixel exposure, LLIE, HLC |
 | `grid1D` | Sequences and buffers |
@@ -441,7 +441,7 @@ Validate `maxTotalThreadsPerThreadgroup`, threadgroup memory, and device limits 
 
 ## 8. Backlight compensation
 
-BLC illustrates a multi-stage operation. This conceptual decomposition separates exposure and smoothing. The repository's [BLC pass](../PrismFlow/Operations/MavBLCPass.swift) and [shader](../PrismFlow/Shaders/MavBLC.metal) use four stages, including a separate illumination stage. The diagram describes data flow, rather than a required dispatch count.
+BLC illustrates a multi-stage operation. This conceptual decomposition separates exposure and smoothing. The repository's [BLC pass](../PrismFlow/Operations/PFBLCPass.swift) and [shader](../PrismFlow/Shaders/PFBLC.metal) use four stages, including a separate illumination stage. The diagram describes data flow, rather than a required dispatch count.
 
 ```mermaid
 flowchart TD
@@ -469,7 +469,7 @@ flowchart TD
 
 With 4 × 4 downsampling, 1280 × 720 becomes 320 × 180. Round each dimension up and sample only valid pixels in boundary blocks. Use `.rg16Float` for weighted mean luminance in `low.r` and coverage in `low.g`.
 
-At 256 threads per group, 57,600 pixels produce 225 partial results. One final group reduces these to a single result. Its 31 unused lanes contribute zero and participate in every barrier. At every level schedule `ceil(N / 256)` groups. Never return early from a lane before a required barrier. Match Metal field layout, alignment, and stride when allocating `MavMeter` buffers.
+At 256 threads per group, 57,600 pixels produce 225 partial results. One final group reduces these to a single result. Its 31 unused lanes contribute zero and participate in every barrier. At every level schedule `ceil(N / 256)` groups. Never return early from a lane before a required barrier. Match Metal field layout, alignment, and stride when allocating `PFMeter` buffers.
 
 Keep statistics on the GPU. If either region lacks samples, signal invalidity and fall back smoothly. Initialize history from the first valid measurement and isolate still photos from camera history. An optimized meter can omit the guide write when no downstream pass uses it, after validating bindings.
 
@@ -479,7 +479,7 @@ LLIE, HLC, and BLC remain independent. A combined filter should define how gains
 
 ### 9.1 Last reads and physical slots
 
-A [linear pipeline](../PrismFlow/Pipeline/MavRenderPipeline.swift) can alternate between two working textures. Branches require tracking the last read of each result.
+A [linear pipeline](../PrismFlow/Pipeline/PFRenderPipeline.swift) can alternate between two working textures. Branches require tracking the last read of each result.
 
 ```mermaid
 flowchart LR
@@ -503,9 +503,9 @@ A must remain available to C after pass 2. D may reuse T0 after pass 3 if resour
 
 | Lifetime | Owner | Reuse condition |
 | --- | --- | --- |
-| Within one job | `MavResourcePlanner` | Last read complete, compatible specification, ordered GPU access |
-| Across jobs | [MavTexturePool](../PrismFlow/Runtime/MavTexturePool.swift), `MavBufferPool` | GPU work complete and resource eligible |
-| Session history | `MavHistoryStore` | State invalidated and last reader or writer finished |
+| Within one job | `PFResourcePlanner` | Last read complete, compatible specification, ordered GPU access |
+| Across jobs | [PFTexturePool](../PrismFlow/Runtime/PFTexturePool.swift), `PFBufferPool` | GPU work complete and resource eligible |
+| Session history | `PFHistoryStore` | State invalidated and last reader or writer finished |
 | Host output or independent display | Output pool, standalone allocation, or lease | GPU, consumer, and display references released |
 
 The plan assigns slots within a frame. Keep pooled objects alive until command-buffer completion. Reuse across command buffers requires a completion signal or explicit synchronization. CPU encoding order alone cannot establish safety.
@@ -514,10 +514,10 @@ The plan assigns slots within a frame. Keep pooled objects alive until command-b
 
 - **Textures.** Match device, dimensions, texture type, format, usage, storage, and sample count. Fully overwrite or clear temporary outputs on first use.
 - **Buffers.** Match device, capacity, alignment, storage, and access. Clear accumulators before use and isolate in-flight parameters. Typical uses include histograms, reductions, exposure statistics, and landmarks.
-- **Output buffers.** Use bounded, specification-specific [Core Video pools](../PrismFlow/IO/MavCVPixelBufferAdapter.swift) with allocation thresholds and idle eviction. Reset color attachments on reuse. Compatible consumers may share a read-only result.
+- **Output buffers.** Use bounded, specification-specific [Core Video pools](../PrismFlow/IO/PFCVPixelBufferAdapter.swift) with allocation thresholds and idle eviction. Reset color attachments on reuse. Compatible consumers may share a read-only result.
 - **Accounting.** Track mappings, uploads, slots, history, in-flight work, pending deliveries, and idle caches. Count shared allocations once and report estimates separately from measurements.
 
-One 3840 × 2160 RGBA16Float texture costs about 63.3 MiB in pixel data. Three slots cost about 189.8 MiB before inputs, outputs, alignment, and overlapping frames. Evict idle resources first, then reduce concurrency or optional preview quality according to policy. Preserve orientation and crop sampling density during [large-image upload](../PrismFlow/Pipeline/MavRenderPipeline.swift). Fail explicitly if an exact export size exceeds the budget.
+One 3840 × 2160 RGBA16Float texture costs about 63.3 MiB in pixel data. Three slots cost about 189.8 MiB before inputs, outputs, alignment, and overlapping frames. Evict idle resources first, then reduce concurrency or optional preview quality according to policy. Preserve orientation and crop sampling density during [large-image upload](../PrismFlow/Pipeline/PFRenderPipeline.swift). Fail explicitly if an exact export size exceeds the budget.
 
 ## 10. Frame history
 
@@ -553,11 +553,11 @@ With a previous exposure of 1.2 EV, a target of 1.8 EV, and a smoothing weight o
 | `offline` | Video export or batches | Ordered complete frame sets, waiting for capacity when necessary |
 | `singleFrame` | Still or full-resolution photo | One result, no inherited history by default |
 
-Start with the [scheduler](../PrismFlow/Pipeline/MavRenderScheduler.swift) limit of two frames per renderer between encoding and GPU completion. Preserve offscreen admission errors. Fair, bounded session queues must allow both export and preview to progress.
+Start with the [scheduler](../PrismFlow/Pipeline/PFRenderScheduler.swift) limit of two frames per renderer between encoding and GPU completion. Preserve offscreen admission errors. Fair, bounded session queues must allow both export and preview to progress.
 
 ### 11.2 Matching inputs
 
-Use `MavFrameSynchronizer` for independent sources after mapping them to a common clock. Branches of one frame already share dependency ordering.
+Use `PFFrameSynchronizer` for independent sources after mapping them to a common clock. Branches of one frame already share dependency ordering.
 
 | Policy | Rule |
 | --- | --- |
@@ -580,7 +580,7 @@ try await export.prepare()
 try export.start()
 
 for try await pair in timeline {
-    let frames = MavFrameSet(
+    let frames = PFFrameSet(
         primary: backCamera.id,
         frames: [
             backCamera.id: pair.background,
@@ -599,7 +599,7 @@ The host supplies `timeline` and `writer`. This pull-based example consumes retu
 
 ### 11.3 Independent preview and recording
 
-The [preview driver](../PrismFlow/Preview/MavMetalPreviewDriver.swift) needs a drawable and retains the latest request. The [preview pipeline](../PrismFlow/Pipeline/MavRenderPipeline.swift) may reduce working dimensions to match the view. Recording must follow input timing and its own target dimensions.
+The [preview driver](../PrismFlow/Preview/PFMetalPreviewDriver.swift) needs a drawable and retains the latest request. The [preview pipeline](../PrismFlow/Pipeline/PFRenderPipeline.swift) may reduce working dimensions to match the view. Recording must follow input timing and its own target dimensions.
 
 ```mermaid
 flowchart TD
@@ -623,7 +623,7 @@ Isolate delivery failures by output. Detach failed optional preview consumers. R
 
 ## 12. Execution
 
-A proposed `MavGraphExecutor` would take a frozen request and matching plan, assuming the coordination duties of [MavRenderPipeline](../PrismFlow/Pipeline/MavRenderPipeline.swift).
+A proposed `PFGraphExecutor` would take a frozen request and matching plan, assuming the coordination duties of [PFRenderPipeline](../PrismFlow/Pipeline/PFRenderPipeline.swift).
 
 | Steps | Action | Invariant |
 | --- | --- | --- |
@@ -637,7 +637,7 @@ A proposed `MavGraphExecutor` would take a frozen request and matching plan, ass
 Prefer a single main command buffer per video frame, using separate encoders as needed.
 
 ```text
-MavRenderJob
+PFRenderJob
 └── Main command buffer
     ├── Decode
     ├── Geometry
@@ -669,24 +669,24 @@ The actual order depends on active paths. For original-scene metering, explicitl
 
 ### 13.1 Existing single-pass filters
 
-Use the [MavCustomFilter protocol](../PrismFlow/API/MavCustomFilter.swift) for a threshold, grayscale, inversion, simple sharpening, or single-stage grading.
+Use the [PFCustomFilter protocol](../PrismFlow/API/PFCustomFilter.swift) for a threshold, grayscale, inversion, simple sharpening, or single-stage grading.
 
 ```swift
 // Existing API. Register once with the renderer that will use the filter.
-try renderer.register(MavColorAdjustmentPass.self)
+try renderer.register(PFColorAdjustmentPass.self)
 
-let adjustment = try MavFilterStep.custom(
-    MavColorAdjustmentPass.self,
+let adjustment = try PFFilterStep.custom(
+    PFColorAdjustmentPass.self,
     parameters: .init(saturation: 1.1, contrast: 1.2)
 )
-let recipe = MavRenderRecipe(effects: [adjustment])
+let recipe = PFRenderRecipe(effects: [adjustment])
 ```
 
 A graph adapter would translate the prepared pipeline and parameter-binding closure into one pass. Retain the input at `texture(0)`, output at `texture(1)`, and auxiliary textures starting at `texture(2)`. Decode each instance's parameters independently.
 
 ### 13.2 Multi-stage operations
 
-The current [MavCustomOperation](../PrismFlow/API/MavCustomOperation.swift) protocol declares static inputs and outputs, `layout(inputs:parameters:)`, and `passes(parameters:)`. The following names describe the earlier graph proposal. They are illustrative roles, not method requirements for the current SDK.
+The current [PFCustomOperation](../PrismFlow/API/PFCustomOperation.swift) protocol declares static inputs and outputs, `layout(inputs:parameters:)`, and `passes(parameters:)`. The following names describe the earlier graph proposal. They are illustrative roles, not method requirements for the current SDK.
 
 | Proposed hook | Algorithm author's responsibility |
 | --- | --- |
@@ -703,10 +703,10 @@ Register stable type IDs explicitly. Run initialization, decoding, and callbacks
 ### 13.3 Compound filters
 
 ```swift
-let group = MavFilterGroup(id: "io.github.collexhub.PrismFlow.night.v1")
-let llie = group.add(MavLLIEFilter(), id: "light")
-let hlc = group.add(MavHLCFilter(), id: "highlights")
-let lut = group.add(MavLUTFilter(id: "night"), id: "look")
+let group = PFFilterGroup(id: "io.github.collexhub.PrismFlow.night.v1")
+let llie = group.add(PFLLIEFilter(), id: "light")
+let hlc = group.add(PFHLCFilter(), id: "highlights")
+let lut = group.add(PFLUTFilter(id: "night"), id: "look")
 
 group.input --> llie --> hlc --> lut --> group.output
 
@@ -718,11 +718,11 @@ Groups support nesting, named ports, group bypass, parameter mapping, and serial
 
 ## 14. Recipe compatibility
 
-Keep [MavRenderRecipe](../PrismFlow/API/MavRenderRecipe.swift) as a convenient entry point. Under this proposal, `MavRecipeGraphBuilder` would convert a recipe to a descriptor. Save complex graphs directly when a linear array cannot express them faithfully.
+Keep [PFRenderRecipe](../PrismFlow/API/PFRenderRecipe.swift) as a convenient entry point. Under this proposal, `PFRecipeGraphBuilder` would convert a recipe to a descriptor. Save complex graphs directly when a linear array cannot express them faithfully.
 
 ```swift
 // Existing recipe API. This call should remain source compatible.
-let recipe = MavRenderRecipe(
+let recipe = PFRenderRecipe(
     effects: [
         .llie(),
         .hlc(),
@@ -745,12 +745,12 @@ flowchart LR
 
 ### Compatibility rules
 
-- Preserve published `MavRenderRecipe`, `MavLayer`, and `MavFilterStep` archives. The [step codec](../PrismFlow/API/MavFilterStep.swift) writes `isEnable` and accepts both `isEnable` and `isEnabled`.
+- Preserve published `PFRenderRecipe`, `PFLayer`, and `PFFilterStep` archives. The [step codec](../PrismFlow/API/PFFilterStep.swift) writes `isEnable` and accepts both `isEnable` and `isEnabled`.
 - Derive identities for legacy steps from original positions. Retain the index mapping and separate repeated parameters. Disabled steps skip LUT loading, external lookup, and binding. Empty chains still perform required geometry, compositing, and output.
 - Normalize orientation, crop and scale, run enabled effects, composite layers in order, then apply output mirroring. Crop in upright coordinates and place layers relative to the cropped canvas.
 - Preserve resource and custom filter registration. Errors for unknown types, parameter decoding, or binding retain the ID and `nodeIndex`.
 - Keep `renderImage`, `renderTexture`, `renderPixelBuffer`, `renderVideoFrame`, offscreen admission limits, and cancellation semantics. Preserve `timestamp` and `duration` in video output.
-- Preserve `MavPreviewView.recipe`, `submit(_:)`, delegate input, and `isFrameOutputEnabled`. A bound session should supply finished frames. Keep direct and session-driven modes mutually exclusive to prevent double filtering.
+- Preserve `PFPreviewView.recipe`, `submit(_:)`, delegate input, and `isFrameOutputEnabled`. A bound session should supply finished frames. Keep direct and session-driven modes mutually exclusive to prevent double filtering.
 
 Compare pixels, diagnostics, and lifetimes on fixed inputs before switching existing entry points to a shared executor.
 
@@ -760,9 +760,9 @@ Compare pixels, diagnostics, and lifetimes on fixed inputs before switching exis
 
 | Object | Owns | Lifetime |
 | --- | --- | --- |
-| `MavRenderer` | Device context, caches, registries, pools, compiler, scheduler | Long-lived on one device |
-| `MavGraphSession` | Versions, plans, synchronizer, parameters, history, bindings | One stream, photo operation, or export |
-| `MavRenderJob` | Frames, plan reference, Core Video mappings, working resources, completion context | Admission through GPU completion and handoff |
+| `PFRenderer` | Device context, caches, registries, pools, compiler, scheduler | Long-lived on one device |
+| `PFGraphSession` | Versions, plans, synchronizer, parameters, history, bindings | One stream, photo operation, or export |
+| `PFRenderJob` | Frames, plan reference, Core Video mappings, working resources, completion context | Admission through GPU completion and handoff |
 | Host consumer | Delivered images, textures, pixel buffers, or analysis | As long as needed |
 
 Sessions may share one renderer without creating retain cycles. Bind views on the main thread and deliver UI callbacks on MainActor. Keep submission short and thread-safe. Serialize topology and version updates within the session. Deliver video on a dedicated ordered queue outside scheduler locks.
@@ -805,7 +805,7 @@ Recoverable parameter or replacement failures leave the previous session running
 
 ## 16. Color and coordinates
 
-Use [frame color metadata](../PrismFlow/API/MavImageFrame.swift) and [color conversion shaders](../PrismFlow/Shaders/MavColorConversion.metal) at explicit boundaries. Every operation that changes color domains must declare both sides of the transition.
+Use [frame color metadata](../PrismFlow/API/PFImageFrame.swift) and [color conversion shaders](../PrismFlow/Shaders/PFColorConversion.metal) at explicit boundaries. Every operation that changes color domains must declare both sides of the transition.
 
 | Data | Working or target format |
 | --- | --- |
@@ -830,118 +830,118 @@ This proposed directory tree groups responsibilities in a single PrismFlow frame
 ```text
 PrismFlow/
 ├── API/
-│   ├── MavRenderer.swift
-│   ├── MavImageFrame.swift
-│   ├── MavRenderOptions.swift
-│   ├── MavRenderRecipe.swift
-│   ├── MavFilterStep.swift
-│   ├── MavCustomFilter.swift
-│   ├── MavCustomOperation.swift
-│   ├── MavFilterGraph.swift
-│   ├── MavFilterGroup.swift
-│   ├── MavGraphSession.swift
-│   └── MavGraphConfiguration.swift
+│   ├── PFRenderer.swift
+│   ├── PFImageFrame.swift
+│   ├── PFRenderOptions.swift
+│   ├── PFRenderRecipe.swift
+│   ├── PFFilterStep.swift
+│   ├── PFCustomFilter.swift
+│   ├── PFCustomOperation.swift
+│   ├── PFFilterGraph.swift
+│   ├── PFFilterGroup.swift
+│   ├── PFGraphSession.swift
+│   └── PFGraphConfiguration.swift
 ├── Base/
-│   ├── MavError.swift
-│   ├── MavGraphError.swift
-│   ├── MavLog.swift
-│   ├── MavNodeID.swift
-│   ├── MavResourceID.swift
-│   └── MavFrameID.swift
+│   ├── PFError.swift
+│   ├── PFGraphError.swift
+│   ├── PFLog.swift
+│   ├── PFNodeID.swift
+│   ├── PFResourceID.swift
+│   └── PFFrameID.swift
 ├── Graph/
-│   ├── MavGraphNode.swift
-│   ├── MavGraphPort.swift
-│   ├── MavGraphEdge.swift
-│   ├── MavGraphValue.swift
-│   ├── MavGraphDescriptor.swift
-│   ├── MavNodeDescriptor.swift
-│   ├── MavPortDescriptor.swift
-│   ├── MavGraphConnection.swift
-│   ├── MavGraphOperators.swift
-│   ├── MavSourceNode.swift
-│   ├── MavConsumerNode.swift
-│   ├── MavOperationNode.swift
-│   ├── MavFilterNode.swift
-│   ├── MavBlendNode.swift
-│   ├── MavAnalysisNode.swift
-│   ├── MavOutputNode.swift
-│   └── MavHistoryNode.swift
+│   ├── PFGraphNode.swift
+│   ├── PFGraphPort.swift
+│   ├── PFGraphEdge.swift
+│   ├── PFGraphValue.swift
+│   ├── PFGraphDescriptor.swift
+│   ├── PFNodeDescriptor.swift
+│   ├── PFPortDescriptor.swift
+│   ├── PFGraphConnection.swift
+│   ├── PFGraphOperators.swift
+│   ├── PFSourceNode.swift
+│   ├── PFConsumerNode.swift
+│   ├── PFOperationNode.swift
+│   ├── PFFilterNode.swift
+│   ├── PFBlendNode.swift
+│   ├── PFAnalysisNode.swift
+│   ├── PFOutputNode.swift
+│   └── PFHistoryNode.swift
 ├── Compiler/
-│   ├── MavGraphCompiler.swift
-│   ├── MavGraphValidator.swift
-│   ├── MavGraphSorter.swift
-│   ├── MavGraphExpander.swift
-│   ├── MavFormatResolver.swift
-│   ├── MavResourcePlanner.swift
-│   ├── MavRenderPlan.swift
-│   ├── MavRenderPlanCache.swift
-│   └── MavRecipeGraphBuilder.swift
+│   ├── PFGraphCompiler.swift
+│   ├── PFGraphValidator.swift
+│   ├── PFGraphSorter.swift
+│   ├── PFGraphExpander.swift
+│   ├── PFFormatResolver.swift
+│   ├── PFResourcePlanner.swift
+│   ├── PFRenderPlan.swift
+│   ├── PFRenderPlanCache.swift
+│   └── PFRecipeGraphBuilder.swift
 ├── Pipeline/
-│   ├── MavRenderPipeline.swift
-│   ├── MavRenderJob.swift
-│   ├── MavRenderScheduler.swift
-│   ├── MavGraphExecutor.swift
-│   ├── MavFrameContext.swift
-│   ├── MavFrameSynchronizer.swift
-│   ├── MavFrameSet.swift
-│   ├── MavFrameSnapshot.swift
-│   ├── MavOutputDispatcher.swift
-│   └── MavParameterStore.swift
+│   ├── PFRenderPipeline.swift
+│   ├── PFRenderJob.swift
+│   ├── PFRenderScheduler.swift
+│   ├── PFGraphExecutor.swift
+│   ├── PFFrameContext.swift
+│   ├── PFFrameSynchronizer.swift
+│   ├── PFFrameSet.swift
+│   ├── PFFrameSnapshot.swift
+│   ├── PFOutputDispatcher.swift
+│   └── PFParameterStore.swift
 ├── Passes/
-│   ├── MavPassDescriptor.swift
-│   ├── MavPassContext.swift
-│   ├── MavDispatchPolicy.swift
-│   ├── MavComputePass.swift
-│   ├── MavRenderPass.swift
-│   ├── MavBlitPass.swift
-│   ├── MavMPSPass.swift
-│   ├── MavReductionPass.swift
-│   ├── MavReadbackPass.swift
-│   └── MavPresentPass.swift
+│   ├── PFPassDescriptor.swift
+│   ├── PFPassContext.swift
+│   ├── PFDispatchPolicy.swift
+│   ├── PFComputePass.swift
+│   ├── PFRenderPass.swift
+│   ├── PFBlitPass.swift
+│   ├── PFMPSPass.swift
+│   ├── PFReductionPass.swift
+│   ├── PFReadbackPass.swift
+│   └── PFPresentPass.swift
 ├── Runtime/
-│   ├── MavMetalContext.swift
-│   ├── MavPipelineStateCache.swift
-│   ├── MavTexturePool.swift
-│   ├── MavBufferPool.swift
-│   ├── MavHistoryStore.swift
-│   ├── MavMemoryBudget.swift
-│   ├── MavRenderResourceStore.swift
-│   ├── MavFilterRegistry.swift
-│   └── MavOperationRegistry.swift
+│   ├── PFMetalContext.swift
+│   ├── PFPipelineStateCache.swift
+│   ├── PFTexturePool.swift
+│   ├── PFBufferPool.swift
+│   ├── PFHistoryStore.swift
+│   ├── PFMemoryBudget.swift
+│   ├── PFRenderResourceStore.swift
+│   ├── PFFilterRegistry.swift
+│   └── PFOperationRegistry.swift
 ├── Inputs/
-│   ├── MavFrameInput.swift
-│   ├── MavImageInput.swift
-│   ├── MavTextureInput.swift
-│   ├── MavPixelBufferInput.swift
-│   └── MavStaticInput.swift
+│   ├── PFFrameInput.swift
+│   ├── PFImageInput.swift
+│   ├── PFTextureInput.swift
+│   ├── PFPixelBufferInput.swift
+│   └── PFStaticInput.swift
 ├── Outputs/
-│   ├── MavPreviewOutput.swift
-│   ├── MavImageOutput.swift
-│   ├── MavTextureOutput.swift
-│   ├── MavPixelBufferOutput.swift
-│   ├── MavVideoOutput.swift
-│   └── MavAnalysisOutput.swift
+│   ├── PFPreviewOutput.swift
+│   ├── PFImageOutput.swift
+│   ├── PFTextureOutput.swift
+│   ├── PFPixelBufferOutput.swift
+│   ├── PFVideoOutput.swift
+│   └── PFAnalysisOutput.swift
 ├── Operations/
 │   ├── Color/
-│   │   ├── MavColorConversionPass.swift
-│   │   ├── MavColorAdjustmentPass.swift
-│   │   ├── MavExposurePass.swift
-│   │   ├── MavExposureFilter.swift
-│   │   ├── MavLUTPass.swift
-│   │   └── MavLUTFilter.swift
+│   │   ├── PFColorConversionPass.swift
+│   │   ├── PFColorAdjustmentPass.swift
+│   │   ├── PFExposurePass.swift
+│   │   ├── PFExposureFilter.swift
+│   │   ├── PFLUTPass.swift
+│   │   └── PFLUTFilter.swift
 │   ├── Geometry/
-│   │   ├── MavGeometryPass.swift
-│   │   └── MavGeometryFilter.swift
+│   │   ├── PFGeometryPass.swift
+│   │   └── PFGeometryFilter.swift
 │   ├── Blend/
-│   │   ├── MavCompositePass.swift
-│   │   └── MavCompositeFilter.swift
+│   │   ├── PFCompositePass.swift
+│   │   └── PFCompositeFilter.swift
 │   ├── Enhancement/
-│   │   ├── MavLLIEPass.swift
-│   │   ├── MavLLIEFilter.swift
-│   │   ├── MavHLCPass.swift
-│   │   ├── MavHLCFilter.swift
-│   │   └── MavBLCFilter.swift
-│   ├── MavCustomFilterAdapter.swift
+│   │   ├── PFLLIEPass.swift
+│   │   ├── PFLLIEFilter.swift
+│   │   ├── PFHLCPass.swift
+│   │   ├── PFHLCFilter.swift
+│   │   └── PFBLCFilter.swift
+│   ├── PFCustomFilterAdapter.swift
 │   ├── Blur/
 │   ├── Sharpen/
 │   ├── Beauty/
@@ -951,17 +951,17 @@ PrismFlow/
 │   ├── Analysis/
 │   └── Groups/
 ├── IO/
-│   ├── MavCGImageAdapter.swift
-│   ├── MavCVPixelBufferAdapter.swift
-│   └── MavCubeLUTLoader.swift
+│   ├── PFCGImageAdapter.swift
+│   ├── PFCVPixelBufferAdapter.swift
+│   └── PFCubeLUTLoader.swift
 ├── Preview/
-│   ├── MavPreviewView.swift
-│   ├── MavMetalPreviewDriver.swift
-│   └── MavPreviewPresenter.swift
+│   ├── PFPreviewView.swift
+│   ├── PFMetalPreviewDriver.swift
+│   └── PFPreviewPresenter.swift
 ├── Diagnostics/
-│   ├── MavGraphDebugger.swift
-│   ├── MavRenderStatistics.swift
-│   └── MavPerformanceMonitor.swift
+│   ├── PFGraphDebugger.swift
+│   ├── PFRenderStatistics.swift
+│   └── PFPerformanceMonitor.swift
 └── Shaders/
     ├── Common/
     ├── Color/
@@ -982,21 +982,21 @@ These links refer to current source files. The changes in the right column descr
 
 | Existing code | Preserve or extend |
 | --- | --- |
-| [Renderer](../PrismFlow/API/MavRenderer.swift), [options](../PrismFlow/API/MavRenderOptions.swift) | Retain device, registration, resources, and four render methods. Add graph preparation, session creation, and per-output size, color, and mirror settings. |
-| [Recipe](../PrismFlow/API/MavRenderRecipe.swift), [filter step](../PrismFlow/API/MavFilterStep.swift), [custom filter](../PrismFlow/API/MavCustomFilter.swift) | Retain value semantics, crop, effects, layers, encoding, and custom bytes. Version operation references. Adapt legacy filters into one pass. |
-| [Image frame](../PrismFlow/API/MavImageFrame.swift) | Preserve ownership, orientation, color, timestamp, and duration. Carry source and frame IDs in a surrounding context. |
-| [Pipeline](../PrismFlow/Pipeline/MavRenderPipeline.swift), [job](../PrismFlow/Pipeline/MavRenderJob.swift), [scheduler](../PrismFlow/Pipeline/MavRenderScheduler.swift) | Replace fixed loops and `lastEffects` with instance snapshots after equivalence testing. Extend dispatch, resources, multiple results, fairness, temporal dependencies, and backpressure. Preserve cancellation and capacity limits. |
-| [Metal context](../PrismFlow/Runtime/MavMetalContext.swift), [texture pool](../PrismFlow/Runtime/MavTexturePool.swift), [pipeline cache](../PrismFlow/Runtime/MavPipelineStateCache.swift) | Own device, queue, library, and pipeline creation. Reuse physical slots across jobs and isolate library-specific pipeline keys. |
-| [Filter registry](../PrismFlow/Runtime/MavFilterRegistry.swift), [resource store](../PrismFlow/Runtime/MavRenderResourceStore.swift) | Preserve device checks, replacement, snapshots, and error wrapping. Resolve active resources and add factories and migration for operations. |
-| [Pixel buffers](../PrismFlow/IO/MavCVPixelBufferAdapter.swift), [CGImage](../PrismFlow/IO/MavCGImageAdapter.swift), [LUT loader](../PrismFlow/IO/MavCubeLUTLoader.swift) | Bound pools by output specification. Budget uploads and explicit readbacks. Share 3D LUTs with their domains. |
-| [Preview view](../PrismFlow/Preview/MavPreviewView.swift), [driver](../PrismFlow/Preview/MavMetalPreviewDriver.swift) | Keep direct preview and callbacks. Separate presentation of completed results from direct rendering. |
+| [Renderer](../PrismFlow/API/PFRenderer.swift), [options](../PrismFlow/API/PFRenderOptions.swift) | Retain device, registration, resources, and four render methods. Add graph preparation, session creation, and per-output size, color, and mirror settings. |
+| [Recipe](../PrismFlow/API/PFRenderRecipe.swift), [filter step](../PrismFlow/API/PFFilterStep.swift), [custom filter](../PrismFlow/API/PFCustomFilter.swift) | Retain value semantics, crop, effects, layers, encoding, and custom bytes. Version operation references. Adapt legacy filters into one pass. |
+| [Image frame](../PrismFlow/API/PFImageFrame.swift) | Preserve ownership, orientation, color, timestamp, and duration. Carry source and frame IDs in a surrounding context. |
+| [Pipeline](../PrismFlow/Pipeline/PFRenderPipeline.swift), [job](../PrismFlow/Pipeline/PFRenderJob.swift), [scheduler](../PrismFlow/Pipeline/PFRenderScheduler.swift) | Replace fixed loops and `lastEffects` with instance snapshots after equivalence testing. Extend dispatch, resources, multiple results, fairness, temporal dependencies, and backpressure. Preserve cancellation and capacity limits. |
+| [Metal context](../PrismFlow/Runtime/PFMetalContext.swift), [texture pool](../PrismFlow/Runtime/PFTexturePool.swift), [pipeline cache](../PrismFlow/Runtime/PFPipelineStateCache.swift) | Own device, queue, library, and pipeline creation. Reuse physical slots across jobs and isolate library-specific pipeline keys. |
+| [Filter registry](../PrismFlow/Runtime/PFFilterRegistry.swift), [resource store](../PrismFlow/Runtime/PFRenderResourceStore.swift) | Preserve device checks, replacement, snapshots, and error wrapping. Resolve active resources and add factories and migration for operations. |
+| [Pixel buffers](../PrismFlow/IO/PFCVPixelBufferAdapter.swift), [CGImage](../PrismFlow/IO/PFCGImageAdapter.swift), [LUT loader](../PrismFlow/IO/PFCubeLUTLoader.swift) | Bound pools by output specification. Budget uploads and explicit readbacks. Share 3D LUTs with their domains. |
+| [Preview view](../PrismFlow/Preview/PFPreviewView.swift), [driver](../PrismFlow/Preview/PFMetalPreviewDriver.swift) | Keep direct preview and callbacks. Separate presentation of completed results from direct rendering. |
 | [Operations](../PrismFlow/Operations), [shaders](../PrismFlow/Shaders) | Adapt exposure, grading, LLIE, HLC, LUT, geometry, and compositing. Preserve texture semantics when adding reductions and multiple outputs. |
 
 ## 19. Diagnostics
 
 ### 19.1 Actionable errors
 
-Attach graph version, session, frame, node path, port or pass, expected and actual specifications, and underlying cause to `MavGraphError` as appropriate. Map legacy failures back to [MavError](../PrismFlow/Base/MavError.swift).
+Attach graph version, session, frame, node path, port or pass, expected and actual specifications, and underlying cause to `PFGraphError` as appropriate. Map legacy failures back to [PFError](../PrismFlow/Base/PFError.swift).
 
 | Diagnostic | Include |
 | --- | --- |
@@ -1013,18 +1013,18 @@ Attach graph version, session, frame, node path, port or pass, expected and actu
 
 ### 19.2 Logs, visualization, and metrics
 
-Illustrative logs using the [MavLog](../PrismFlow/Base/MavLog.swift) style follow.
+Illustrative logs using the [PFLog](../PrismFlow/Base/PFLog.swift) style follow.
 
 ```text
-[PrismFlow][MavGraphCompiler] Graph compiled, nodes=12 passes=18
-[PrismFlow][MavResourcePlanner] Texture slots=5
-[PrismFlow][MavGraphExecutor] Frame=120 graphVersion=3
-[PrismFlow][MavBLCFilter] Meter pass failed, node=night/blc
+[PrismFlow][PFGraphCompiler] Graph compiled, nodes=12 passes=18
+[PrismFlow][PFResourcePlanner] Texture slots=5
+[PrismFlow][PFGraphExecutor] Frame=120 graphVersion=3
+[PrismFlow][PFBLCFilter] Meter pass failed, node=night/blc
 ```
 
-- `MavGraphDebugger` exports topology, expanded passes, formats, lifetimes, and slots. Debug readback extends lifetime like any other consumer.
-- `MavRenderStatistics` counts accepted, completed, replaced, and dropped frames per input and output. Track reasons, queue peaks, waits, end-to-end latency, cache hits, and in-flight memory.
-- `MavPerformanceMonitor` separates CPU encoding, GPU time, and display latency. Report pass timings only when counters are available.
+- `PFGraphDebugger` exports topology, expanded passes, formats, lifetimes, and slots. Debug readback extends lifetime like any other consumer.
+- `PFRenderStatistics` counts accepted, completed, replaced, and dropped frames per input and output. Track reasons, queue peaks, waits, end-to-end latency, cache hits, and in-flight memory.
+- `PFPerformanceMonitor` separates CPU encoding, GPU time, and display latency. Report pass timings only when counters are available.
 - Keep user pixels and full parameters out of default logs. Enable frame traces, intermediate captures, and detailed counters on demand.
 
 ## 20. Implementation order
@@ -1034,32 +1034,32 @@ This is the dependency order of the **graph proposal**. The [recipe roadmap](ren
 ### Phase 1 · Data model
 
 ```text
-01  MavNodeID.swift
-02  MavResourceID.swift
-03  MavFrameID.swift
-04  MavGraphValue.swift
-05  MavPortDescriptor.swift
-06  MavGraphPort.swift
-07  MavNodeDescriptor.swift
-08  MavGraphEdge.swift
-09  MavGraphDescriptor.swift
-10  MavGraphNode.swift
+01  PFNodeID.swift
+02  PFResourceID.swift
+03  PFFrameID.swift
+04  PFGraphValue.swift
+05  PFPortDescriptor.swift
+06  PFGraphPort.swift
+07  PFNodeDescriptor.swift
+08  PFGraphEdge.swift
+09  PFGraphDescriptor.swift
+10  PFGraphNode.swift
 ```
 
-Add schema versions and `MavGraphError`. Test stable IDs, repeated instances, ports, JSON round trips, unknown versions, and missing fields.
+Add schema versions and `PFGraphError`. Test stable IDs, repeated instances, ports, JSON round trips, unknown versions, and missing fields.
 
 ### Phase 2 · Nodes and connections
 
 ```text
-11  MavSourceNode.swift
-12  MavConsumerNode.swift
-13  MavOperationNode.swift
-14  MavFilterNode.swift
-15  MavOutputNode.swift
-16  MavFilterGroup.swift
-17  MavGraphConnection.swift
-18  MavFilterGraph.swift
-19  MavGraphOperators.swift
+11  PFSourceNode.swift
+12  PFConsumerNode.swift
+13  PFOperationNode.swift
+14  PFFilterNode.swift
+15  PFOutputNode.swift
+16  PFFilterGroup.swift
+17  PFGraphConnection.swift
+18  PFFilterGraph.swift
+19  PFGraphOperators.swift
 ```
 
 Add blend, analysis, and history roles. Test chains, fan-out, joins, nested groups, graph ownership, deletion, and rewiring in Swift.
@@ -1067,16 +1067,16 @@ Add blend, analysis, and history roles. Test chains, fan-out, joins, nested grou
 ### Phase 3 · Pass primitives
 
 ```text
-20  MavDispatchPolicy.swift
-21  MavPassDescriptor.swift
-22  MavPassContext.swift
-23  MavComputePass.swift
-24  MavRenderPass.swift
-25  MavBlitPass.swift
-26  MavMPSPass.swift
-27  MavReductionPass.swift
-28  MavCustomOperation.swift
-29  Extend MavRenderJob.swift
+20  PFDispatchPolicy.swift
+21  PFPassDescriptor.swift
+22  PFPassContext.swift
+23  PFComputePass.swift
+24  PFRenderPass.swift
+25  PFBlitPass.swift
+26  PFMPSPass.swift
+27  PFReductionPass.swift
+28  PFCustomOperation.swift
+29  Extend PFRenderJob.swift
 ```
 
 Include readback and presentation. Compare exposure via both encoders. Exercise buffers, multiple outputs, uneven groups, failed bindings, and cancellation.
@@ -1084,13 +1084,13 @@ Include readback and presentation. Compare exposure via both encoders. Exercise 
 ### Phase 4 · Resources
 
 ```text
-30  MavBufferPool.swift
-31  MavHistoryStore.swift
-32  MavMemoryBudget.swift
-33  MavResourcePlanner.swift
-34  Extend MavTexturePool.swift
-35  Extend MavRenderResourceStore.swift
-36  Extend MavCVPixelBufferAdapter.swift
+30  PFBufferPool.swift
+31  PFHistoryStore.swift
+32  PFMemoryBudget.swift
+33  PFResourcePlanner.swift
+34  Extend PFTexturePool.swift
+35  Extend PFRenderResourceStore.swift
+36  Extend PFCVPixelBufferAdapter.swift
 ```
 
 Use synthetic passes to verify lifetimes, reuse, reclamation, budget errors, and isolated history. Include delayed consumers and precommit failure.
@@ -1098,13 +1098,13 @@ Use synthetic passes to verify lifetimes, reuse, reclamation, budget errors, and
 ### Phase 5 · Compiler
 
 ```text
-37  MavGraphValidator.swift
-38  MavGraphExpander.swift
-39  MavGraphSorter.swift
-40  MavFormatResolver.swift
-41  MavRenderPlan.swift
-42  MavGraphCompiler.swift
-43  MavRenderPlanCache.swift
+37  PFGraphValidator.swift
+38  PFGraphExpander.swift
+39  PFGraphSorter.swift
+40  PFFormatResolver.swift
+41  PFRenderPlan.swift
+42  PFGraphCompiler.swift
+43  PFRenderPlanCache.swift
 ```
 
 Compile test operations for known formats. Verify cycle paths, expansion, pruning, ordering, inference, and cache invalidation.
@@ -1112,15 +1112,15 @@ Compile test operations for known formats. Verify cycle paths, expansion, prunin
 ### Phase 6 · Adapters
 
 ```text
-44  MavOperationRegistry.swift
-45  MavExposureFilter.swift
-46  MavLLIEFilter.swift
-47  MavHLCFilter.swift
-48  MavLUTFilter.swift
-49  MavGeometryFilter.swift
-50  MavCompositeFilter.swift
-51  MavCustomFilterAdapter.swift
-52  MavRecipeGraphBuilder.swift
+44  PFOperationRegistry.swift
+45  PFExposureFilter.swift
+46  PFLLIEFilter.swift
+47  PFHLCFilter.swift
+48  PFLUTFilter.swift
+49  PFGeometryFilter.swift
+50  PFCompositeFilter.swift
+51  PFCustomFilterAdapter.swift
+52  PFRecipeGraphBuilder.swift
 ```
 
 Include color conversion, 14 grading controls, and external bindings. Compare empty, repeated, and disabled effects, layer order, LUT replacement, and error indices.
@@ -1128,22 +1128,22 @@ Include color conversion, 14 grading controls, and external bindings. Compare em
 ### Phase 7 · Execution and sessions
 
 ```text
-53  MavFrameContext.swift
-54  MavFrameSnapshot.swift
-55  MavParameterStore.swift
-56  MavFrameSynchronizer.swift
-57  MavOutputDispatcher.swift
-58  MavGraphExecutor.swift
-59  Extend MavRenderScheduler.swift
-60  MavGraphSession.swift
-61  Extend MavRenderer.swift
+53  PFFrameContext.swift
+54  PFFrameSnapshot.swift
+55  PFParameterStore.swift
+56  PFFrameSynchronizer.swift
+57  PFOutputDispatcher.swift
+58  PFGraphExecutor.swift
+59  Extend PFRenderScheduler.swift
+60  PFGraphSession.swift
+61  Extend PFRenderer.swift
 ```
 
-Add `MavFrameSet`, `MavGraphConfiguration`, and result types. Start with one frame, then test concurrent sessions, offline and real-time scheduling, reset, cancellation, and replacement.
+Add `PFFrameSet`, `PFGraphConfiguration`, and result types. Start with one frame, then test concurrent sessions, offline and real-time scheduling, reset, cancellation, and replacement.
 
 ### Phase 8 · Inputs, outputs, and preview
 
-Implement adapters, `MavPreviewPresenter`, and view binding. Test different output sizes, dual-camera composition, snapshots during recording, continuous parameter changes, recording after view dismissal, and both preview modes without duplicate processing.
+Implement adapters, `PFPreviewPresenter`, and view binding. Test different output sizes, dual-camera composition, snapshots during recording, continuous parameter changes, recording after view dismissal, and both preview modes without duplicate processing.
 
 ### Phase 9 · Advanced algorithms and distribution
 

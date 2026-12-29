@@ -99,14 +99,14 @@ This accumulates luminance in `sum`, effective coverage in `alpha`, and highligh
 
 ### 2.3 Count highlights before downsampling
 
-Each `mav_blc_meter` thread reads up to 4 × 4 source pixels. Imagine a fully opaque block containing one white pixel and 15 black pixels.
+Each `pf_blc_meter` thread reads up to 4 × 4 source pixels. Imagine a fully opaque block containing one white pixel and 15 black pixels.
 
 - Averaging first gives `1/16 = 0.0625`, which contributes zero to a highlight test.
 - Testing each pixel first preserves the white pixel's contribution of 1. At full background weight, highlights cover 6.25% of the block.
 
 The shader uses the second method and writes two channels to the low-resolution texture `low`. Red stores `sum / max(alpha, ε)`. Green stores `alpha / 16`. Partial blocks at the image edges naturally have less coverage.
 
-Metering weights use the **center of each block**. Each group of 256 threads reduces five values by addition and writes one `MavMeter`.
+Metering weights use the **center of each block**. Each group of 256 threads reduces five values by addition and writes one `PFMeter`.
 
 ```metal
 a.sb     = float4(sum * s, alpha * s, sum * b, alpha * b);
@@ -211,7 +211,7 @@ Candidate gain 2^1.20        ≈ 2.30×
 
 Individual pixels respond to pores, fine hair, and noise. An ordinary neighborhood average lets the bright window influence the estimate across the subject's outline.
 
-`mav_blc_light` uses a bilateral filter over a 5 × 5 neighborhood in `low`. Let `Y₀` be the center luminance, `Yᵢ` the neighbor luminance, `dx, dy` its offsets, and `Aᵢ` its effective coverage.
+`pf_blc_light` uses a bilateral filter over a 5 × 5 neighborhood in `low`. Let `Y₀` be the center luminance, `Yᵢ` the neighbor luminance, `dx, dy` its offsets, and `Aᵢ` its effective coverage.
 
 ```text
 spatial = (dx² + dy²) / 1.5²
@@ -261,7 +261,7 @@ A dark neighborhood can contain a tiny reflection. At full resolution, the final
 
 ```metal
 float peak = max(rgb.r, max(rgb.g, rgb.b));
-float z = saturate(max(mav_blc_luminance(rgb) / 0.50f, peak / 0.65f));
+float z = saturate(max(pf_blc_luminance(rgb) / 0.50f, peak / 0.65f));
 float gain = g / (1.0f + (g - 1.0f) * z);
 output.write(float4(c.rgb * gain, c.a), p);
 ```
@@ -304,14 +304,14 @@ RGB′ = (0.09990, 0.06125, 0.04519) × 1.91546
 
 ### 6.1 Still images
 
-Link PrismFlow and create `let renderer = try MavRenderer()` once to process multiple images. This example assumes an upright sRGB `CGImage`.
+Link PrismFlow and create `let renderer = try PFRenderer()` once to process multiple images. This example assumes an upright sRGB `CGImage`.
 
 ```swift
 import CoreGraphics
 import PrismFlow
 
-func compensatePortrait(_ image: CGImage, renderer: MavRenderer) async throws -> CGImage {
-    let settings = MavBLCUniform(
+func compensatePortrait(_ image: CGImage, renderer: PFRenderer) async throws -> CGImage {
+    let settings = PFBLCUniform(
         intensity: 0.8,
         targetLuminance: 0.18,
         maxExposureEV: 1.5,
@@ -319,16 +319,16 @@ func compensatePortrait(_ image: CGImage, renderer: MavRenderer) async throws ->
         center: SIMD2<Float>(0.5, 0.5),
         radius: SIMD2<Float>(0.25, 0.35)
     )
-    let recipe = MavRenderRecipe(effects: [.blc(settings)])
-    return try await renderer.renderImage(MavImageFrame(cgImage: image), recipe: recipe)
+    let recipe = PFRenderRecipe(effects: [.blc(settings)])
+    return try await renderer.renderImage(PFImageFrame(cgImage: image), recipe: recipe)
 }
 ```
 
-For defaults, use `MavRenderRecipe(effects: [.blc()])`. If the photo relies on EXIF orientation, apply it through ImageIO or pass `orientation` to `MavImageFrame`. Apply it only once.
+For defaults, use `PFRenderRecipe(effects: [.blc()])`. If the photo relies on EXIF orientation, apply it through ImageIO or pass `orientation` to `PFImageFrame`. Apply it only once.
 
 ### 6.2 Swift parameters and GPU memory layout
 
-`MavBLCUniform` is the public Swift recipe type. `MavBLCPass.encode` packs the values into three `SIMD4<Float>` vectors and sends them to `buffer(0)` with `setBytes`. Copying the public struct directly would omit the history flag and time delta required by the shader.
+`PFBLCUniform` is the public Swift recipe type. `PFBLCPass.encode` packs the values into three `SIMD4<Float>` vectors and sends them to `buffer(0)` with `setBytes`. Copying the public struct directly would omit the history flag and time delta required by the shader.
 
 | Metal member | x | y | z | w |
 | :--- | :--- | :--- | :--- | :--- |
@@ -336,14 +336,14 @@ For defaults, use `MavRenderRecipe(effects: [.blc()])`. If the photo relies on E
 | `tone` | intensity | targetLuminance | maxExposureEV | feather |
 | `time` | Δt in seconds | attackTime | releaseTime | 1 for valid history |
 
-The three `float4` vectors take 48 bytes. Watch the stride of `MavMeter` as well. One `float4` and a `float` contribute 20 bytes of payload. With 16-byte alignment, each array element occupies **32 bytes**.
+The three `float4` vectors take 48 bytes. Watch the stride of `PFMeter` as well. One `float4` and a `float` contribute 20 bytes of payload. With 16-byte alignment, each array element occupies **32 bytes**.
 
 | Kernel | Texture bindings | Buffer bindings | Dispatch |
 | :--- | :--- | :--- | :--- |
-| `mav_blc_meter` | 0 input, 1 low | 0 parameters, 1 partials | 1D groups of 256 threads, rounded up |
-| `mav_blc_resolve` | None | 0 parameters, 1 partials, 2 group count, 3 current state, 4 previous state | One group of 256 threads |
-| `mav_blc_light` | 0 low, 1 light | None | 2D grid at reduced resolution |
-| `mav_blc_apply` | 0 input, 1 output, 2 light | 0 parameters, 3 current state | 2D grid at source resolution |
+| `pf_blc_meter` | 0 input, 1 low | 0 parameters, 1 partials | 1D groups of 256 threads, rounded up |
+| `pf_blc_resolve` | None | 0 parameters, 1 partials, 2 group count, 3 current state, 4 previous state | One group of 256 threads |
+| `pf_blc_light` | 0 low, 1 light | None | 2D grid at reduced resolution |
+| `pf_blc_apply` | 0 input, 1 output, 2 light | 0 parameters, 3 current state | 2D grid at source resolution |
 
 Rounding up the 1254 × 1254 image gives 314 × 314 blocks, or 98,596 in total. Metering needs 386 groups. Only 36 threads in the last group have valid data. The remaining 220 contribute zeros and still reach the barrier. **Returning early would prevent all threads in the group from synchronizing consistently.**
 
@@ -380,7 +380,7 @@ This matches the BLC-specific estimate in `Layout.workingBytes`. Budget separate
 | `attackTime` | 0.15 s | Finite and positive | How quickly the correction rises as backlighting increases |
 | `releaseTime` | 0.30 s | Finite and positive | How quickly the correction recedes as lighting returns to normal |
 
-Start with the same photo and default `MavBLCUniform` in the host app. Change the settings in sequence.
+Start with the same photo and default `PFBLCUniform` in the host app. Change the settings in sequence.
 
 1. Move `center` into the sky, then back to the face. Observe where the correction disappears and returns. Both metering and compensation regions move together.
 2. Keep the center fixed and raise `intensity` from 0.8 to 1. In the test portrait, mean face luminance increased from 0.11063 to 0.12818.
@@ -404,7 +404,7 @@ E = Eold + k × (Enew − Eold)
 
 At 30 fps, frames are about 1/30 second apart. The default attack constant of 0.15 seconds closes about 19.9% of the gap on the first frame. Starting at 0 with a target of 1.5 EV gives about 0.30 EV. The release constant of 0.30 seconds closes about 10.5% of the remaining gap each frame. Source timestamps provide the interval. No previous-frame pixels enter the blend.
 
-Assume upright `CVPixelBuffer` inputs with supported color tags. Create `let history = MavBLCHistory()` once per stream outside the processing loop and pass the same instance to subsequent frames on that stream.
+Assume upright `CVPixelBuffer` inputs with supported color tags. Create `let history = PFBLCHistory()` once per stream outside the processing loop and pass the same instance to subsequent frames on that stream.
 
 ```swift
 import CoreMedia
@@ -415,17 +415,17 @@ func compensateFrame(
     _ buffer: CVPixelBuffer,
     timestamp: CMTime,
     duration: CMTime,
-    renderer: MavRenderer,
-    history: MavBLCHistory
-) async throws -> MavRenderedVideoFrame {
-    var frame = MavImageFrame(
+    renderer: PFRenderer,
+    history: PFBLCHistory
+) async throws -> PFRenderedVideoFrame {
+    var frame = PFImageFrame(
         pixelBuffer: buffer,
         timestamp: timestamp,
         duration: duration
     )
     frame.blcHistory = history
-    let settings = MavBLCUniform(attackTime: 0.15, releaseTime: 0.30)
-    let recipe = MavRenderRecipe(effects: [.blc(settings)])
+    let settings = PFBLCUniform(attackTime: 0.15, releaseTime: 0.30)
+    let recipe = PFRenderRecipe(effects: [.blc(settings)])
     return try await renderer.renderVideoFrame(frame, recipe: recipe)
 }
 ```
@@ -510,16 +510,16 @@ func comparePortrait(_ url: URL) async throws {
           let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
         throw CocoaError(.fileReadCorruptFile)
     }
-    let renderer = try MavRenderer()
-    let frame = MavImageFrame(cgImage: image)
-    func render(_ effect: MavFilterStep) async throws -> CGImage {
-        try await renderer.renderImage(frame, recipe: MavRenderRecipe(effects: [effect]))
+    let renderer = try PFRenderer()
+    let frame = PFImageFrame(cgImage: image)
+    func render(_ effect: PFFilterStep) async throws -> CGImage {
+        try await renderer.renderImage(frame, recipe: PFRenderRecipe(effects: [effect]))
     }
 
     let base = try await render(.blc(.init(intensity: 0)))
     let blc = try await render(.blc())
     let baseline = probe(base).face.mean
-    guard baseline > 0 else { throw MavError.render("The baseline face region has zero luminance.") }
+    guard baseline > 0 else { throw PFError.render("The baseline face region has zero luminance.") }
     let ratio = probe(blc).face.mean / baseline
     let ev = Float((log2(ratio) * 100).rounded() / 100)
     let global = try await render(.exposure(ev: ev))
@@ -549,7 +549,7 @@ If a backlit portrait still looks too dark, check three things.
 
 ## Appendix · Complete Metal implementation
 
-[MavBLC.metal](../PrismFlow/Shaders/MavBLC.metal) contains all four compute kernels and their helper functions. If you integrate them into your own pipeline, check the parameter layout, binding indices, and threadgroup sizes in section 6 against [MavBLCPass.swift](../PrismFlow/Operations/MavBLCPass.swift). The thresholds here reflect this implementation. Recalibrate them for other input color spaces and lighting conditions.
+[PFBLC.metal](../PrismFlow/Shaders/PFBLC.metal) contains all four compute kernels and their helper functions. If you integrate them into your own pipeline, check the parameter layout, binding indices, and threadgroup sizes in section 6 against [PFBLCPass.swift](../PrismFlow/Operations/PFBLCPass.swift). The thresholds here reflect this implementation. Recalibrate them for other input color spaces and lighting conditions.
 
 [blc-zero]: figures/blc-zero.jpg
 

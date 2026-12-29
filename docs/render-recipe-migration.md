@@ -4,14 +4,14 @@ New to PrismFlow? Start with the [developer guide](usage/README.md). If your app
 
 ## Keep existing calls working
 
-PrismFlow targets iOS, macOS, and visionOS 27.0. Start with your existing `MavRenderRecipe(effects:crop:layers:)`. Verify that saved recipes still load, resources resolve, and color descriptions match the input. Register custom types, LUTs, and external textures separately on each `MavRenderer`.
+PrismFlow targets iOS, macOS, and visionOS 27.0. Start with your existing `PFRenderRecipe(effects:crop:layers:)`. Verify that saved recipes still load, resources resolve, and color descriptions match the input. Register custom types, LUTs, and external textures separately on each `PFRenderer`.
 
 | Current workflow | When you need more flexibility |
 | --- | --- |
-| `renderImage`, `renderTexture`, `renderPixelBuffer`, or `renderVideoFrame` | Keep the same method. Set `MavRenderOptions.outputID` to select an output and use `namedInputs` to supply additional frames. |
-| Append to `effects` in order | Keep using `effects` for linear chains. Use `MavRenderRecipe { source in … }` for branches with a single primary result or `build` for named outputs. |
+| `renderImage`, `renderTexture`, `renderPixelBuffer`, or `renderVideoFrame` | Keep the same method. Set `PFRenderOptions.outputID` to select an output and use `namedInputs` to supply additional frames. |
+| Append to `effects` in order | Keep using `effects` for linear chains. Use `PFRenderRecipe { source in … }` for branches with a single primary result or `build` for named outputs. |
 | Render the same input repeatedly | Submit once with `renderer.render(_:namedInputs:recipe:outputs:reuseEnabled:)`. Request different sizes or formats for the same recipe result. |
-| `register` and `MavCustomFilter` | The single-step interface stays the same. For multiple ports, use `registerOperation`, `MavCustomOperation`, and `MavFilterStep.operation`. |
+| `register` and `PFCustomFilter` | The single-step interface stays the same. For multiple ports, use `registerOperation`, `PFCustomOperation`, and `PFFilterStep.operation`. |
 | Push frames or pull them through a preview delegate | Keep the existing API for standalone preview. Call `makeSession` to share processing across preview, recording, and snapshots. |
 | Manage `frame.blcHistory` per video stream | Continue supplying history for offscreen rendering. Sessions manage their own history. Call `resetStream()` after switching sources or seeking. |
 
@@ -25,7 +25,7 @@ When you omit `outputID`, the renderer selects the primary result if one exists.
 
 ```swift
 let recipe = try RecipeWorkflow.dualCamera()
-let targets: [String: MavOutputRequest] = [
+let targets: [String: PFOutputRequest] = [
     "view": .init(.texture, outputID: "preview",
                   size: .pixel(width: 1920, height: 1080), processAtSourceSize: true),
     "movie": .init(.videoFrame, outputID: "recording", processAtSourceSize: true)
@@ -62,14 +62,14 @@ Retain the session until `finish()` or `cancel()`. Bind views on the main thread
 
 - For streams from the same source, set `sameFrameInputs` and supply the same `frameID` on primary and auxiliary frames. For independent streams, the default match uses the nearest presentation timestamp (PTS) within tolerance. Auxiliary frames may arrive out of order and may be reused.
 - At timeout, the default is to drop the frame. With `useLatest`, the sample must be no newer than the primary frame and within the age limit. For `fallback`, supply an alternate recipe with matching output names. Choose `fail` to report an error. For offline work, submit the entire group with `submitGroup`.
-- Submit primary frames with strictly increasing PTS. After `accepted`, follow `onEvent` for rendering, failure, drops, or cancellation. Each `MavFrameMatch` records the source frame ID, PTS, time offset from the primary frame in seconds, and the reason for selection. Acceptance of an auxiliary frame only means it entered the synchronization queue.
+- Submit primary frames with strictly increasing PTS. After `accepted`, follow `onEvent` for rendering, failure, drops, or cancellation. Each `PFFrameMatch` records the source frame ID, PTS, time offset from the primary frame in seconds, and the reason for selection. Acceptance of an auxiliary frame only means it entered the synchronization queue.
 - Matching, output queues, and offscreen rendering have independent limits. The `ordered` policy reserves capacity and rejects the primary frame when full. The `latest` policy coalesces pending results. The `dropWhenBusy` policy skips only that output and lists it in `skippedOutputs`. Consumer errors appear as `consumerFailed`.
 - Analysis outputs receive a working texture or buffer. The `outputToSource` transform accounts for the primary canvas crop and mirroring. Supply any additional transforms from custom geometry operations.
 
 ### Manage preview and memory
 
 - A session preview shows the latest processed texture. Recording continues when the view is hidden or lacks a drawable. To detach the view, await `finishOutput("preview")`, then call `unbindSession()` on the main thread. Calling `stop()` closes that view permanently. The `isFrameOutputEnabled` flag applies only to the direct preview delegate.
-- Keep a strong reference to `MavRenderedVideoFrame` or its `pixelBuffer` until asynchronous encoding completes. Release buffers promptly. The renderer keeps pools for the four most recent sizes, each with an allocation threshold of eight frames. Holding buffers too long can exhaust a pool.
+- Keep a strong reference to `PFRenderedVideoFrame` or its `pixelBuffer` until asynchronous encoding completes. Release buffers promptly. The renderer keeps pools for the four most recent sizes, each with an allocation threshold of eight frames. Holding buffers too long can exhaust a pool.
 - If a video pool cannot allocate a buffer for a requested size, that output reports an error. Other outputs can continue from the working texture. The `clearCaches()` method clears idle resources and execution plans while leaving in-flight work intact.
 - Inspect `renderer.workload` for the scheduling queue, active work, and peak budget estimates for running plans. Inspect `session.workload` for waiting frames, history, and pending deliveries per output. Shared outputs count once per consumer, so summing those estimates can overstate GPU memory use. The default per-frame budget is 512 MiB. A source-size request fails explicitly if it exceeds the budget.
 
@@ -94,6 +94,6 @@ BLC and DCP need full-frame statistics. The tiling example supports only upright
 [recipe.dart](../Examples/Flutter/recipe.dart) generates recipe archives. The example leaves the Flutter plugin to the host app.
 
 1. Keep `effects`, `crop`, `layers`, and `isEnable` in legacy archives without a version field. Branching recipes wrap `payload` in an envelope with `schemaVersion: 2`. Operations declare their own versions.
-2. Query the Swift host for `MavRenderRecipe.currentSchemaVersion` before sending a recipe. The host must track and expose the versions of custom operations it registers. The example channel exposes only the schema version. Preserve the original document and report an explicit error for unknown versions. Encode custom parameters as UTF-8 JSON bytes, then Base64 to match the Swift Codable representation of Data.
-3. In the Swift plugin, decode `MavRenderRecipe` with `JSONDecoder` and register the same LUTs and custom operations as the editor. Keep the renderer, stream history, textures, and callbacks on the native side.
+2. Query the Swift host for `PFRenderRecipe.currentSchemaVersion` before sending a recipe. The host must track and expose the versions of custom operations it registers. The example channel exposes only the schema version. Preserve the original document and report an explicit error for unknown versions. Encode custom parameters as UTF-8 JSON bytes, then Base64 to match the Swift Codable representation of Data.
+3. In the Swift plugin, decode `PFRenderRecipe` with `JSONDecoder` and register the same LUTs and custom operations as the editor. Keep the renderer, stream history, textures, and callbacks on the native side.
 4. With `FlutterTexture`, synchronize access when swapping the latest buffer. Retain the new frame before notifying Flutter that the texture is available. Return an independently retained reference from `copyPixelBuffer`. At shutdown, stop accepting frames, unregister the texture, then release the native cache.

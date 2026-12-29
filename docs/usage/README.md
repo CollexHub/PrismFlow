@@ -1,6 +1,6 @@
 # PrismFlow developer guide
 
-This guide covers the D85 candidate API. The project uses Swift 5 language mode and targets **iOS 27.0, macOS 27.0, and visionOS 27.0**. For a single photo, create a `MavRenderer`, wrap the input in a `MavImageFrame`, and submit a `MavRenderRecipe`. To drive several consumers from a continuous stream of primary frames, add a `MavRenderSession`.
+This guide covers the D85 candidate API. The project uses Swift 5 language mode and targets **iOS 27.0, macOS 27.0, and visionOS 27.0**. For a single photo, create a `PFRenderer`, wrap the input in a `PFImageFrame`, and submit a `PFRenderRecipe`. To drive several consumers from a continuous stream of primary frames, add a `PFRenderSession`.
 
 ## Find a workflow
 
@@ -24,7 +24,7 @@ This guide covers the D85 candidate API. The project uses Swift 5 language mode 
 
 ### Choose a dependency
 
-1. **XCFramework** — In the app target, add `PrismFlow.xcframework` under **General → Frameworks, Libraries, and Embedded Content**. Choose **Embed & Sign** for a dynamic framework. Keep all slices and resources when extracting the package. The build script writes to `build/PrismFlow.xcframework` by default. If you already have an older package, check that it exports `MavRenderSession` and `MavCustomOperation`.
+1. **XCFramework** — In the app target, add `PrismFlow.xcframework` under **General → Frameworks, Libraries, and Embedded Content**. Choose **Embed & Sign** for a dynamic framework. Keep all slices and resources when extracting the package. The build script writes to `build/PrismFlow.xcframework` by default. If you already have an older package, check that it exports `PFRenderSession` and `PFCustomOperation`.
 2. **Xcode project** — Add `PrismFlow.xcodeproj` to your app project or workspace. Link `PrismFlow.framework` to the app target and verify the target dependencies and embedding settings. Build the framework with the app whenever you change Swift or Metal sources.
 3. **Local CocoaPods dependency** — Add the following configuration to your Podfile, adjust the relative path, run `pod install`, and open the generated `.xcworkspace`. See the [podspec](../../PrismFlow.podspec) for versions and source file patterns.
 
@@ -51,19 +51,19 @@ import Foundation
 import Metal
 import PrismFlow
 
-func makePhotoRenderer(device: MTLDevice? = nil, shaderBundle: Bundle? = nil) throws -> MavRenderer {
-    let renderer = try MavRenderer(
+func makePhotoRenderer(device: MTLDevice? = nil, shaderBundle: Bundle? = nil) throws -> PFRenderer {
+    let renderer = try PFRenderer(
         device: device,
         shaderBundle: shaderBundle,
         workingBudgetBytes: 512 * 1024 * 1024,
         maxOutstandingOffscreenFrames: 2
     )
-    try renderer.register(MavColorAdjustmentPass.self)
+    try renderer.register(PFColorAdjustmentPass.self)
     return renderer
 }
 ```
 
-- `MavRenderer()` uses the default Metal device. Keep an instance for the lifetime of a screen or processing pipeline so you can reuse pipelines and resources across frames. If you already use Metal, pass the same `device`. Create additional textures with `renderer.device`.
+- `PFRenderer()` uses the default Metal device. Keep an instance for the lifetime of a screen or processing pipeline so you can reuse pipelines and resources across frames. If you already use Metal, pass the same `device`. Create additional textures with `renderer.device`.
 - `workingBudgetBytes` limits the estimated resources for each submission and defaults to 512 MiB. `maxOutstandingOffscreenFrames` defaults to 2 and counts both queued and submitted offscreen jobs. Both values must be positive. Raising the offscreen limit allows a longer queue. Each renderer still runs at most two jobs at once.
 - Call `register` once per renderer and type for the SDK's 14-control color adjustment example or another single-pass custom filter. Built-in steps such as exposure, LLIE, BLC, and DCP work without registration. On a separate export renderer, register the required filters, custom operations, LUTs, and layers again.
 - The host supplies images and video frames. Processing a file the app can already read and writing a PNG to its sandbox do not trigger camera or photo library permission prompts. For camera capture, set `NSCameraUsageDescription` and handle authorization in the app. For PhotoKit access, use `NSPhotoLibraryUsageDescription` for reading or `NSPhotoLibraryAddUsageDescription` for add-only access. Handle microphone permission separately when recording audio.
@@ -80,32 +80,32 @@ import UniformTypeIdentifiers
 import PrismFlow
 
 enum PhotoExport {
-    static func load(_ url: URL) throws -> MavImageFrame {
+    static func load(_ url: URL) throws -> PFImageFrame {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
-            throw MavError.render("Could not read the first image")
+            throw PFError.render("Could not read the first image")
         }
         let fields = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
         let raw = (fields?[kCGImagePropertyOrientation] as? NSNumber)?.uint32Value ?? 1
         let orientation = CGImagePropertyOrientation(rawValue: raw) ?? .up
-        return MavImageFrame(cgImage: image, orientation: orientation)
+        return PFImageFrame(cgImage: image, orientation: orientation)
     }
 
     static func png(_ image: CGImage) throws -> Data {
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(
             data, UTType.png.identifier as CFString, 1, nil
-        ) else { throw MavError.render("Could not initialize the PNG encoder") }
+        ) else { throw PFError.render("Could not initialize the PNG encoder") }
         CGImageDestinationAddImage(destination, image, nil)
         guard CGImageDestinationFinalize(destination) else {
-            throw MavError.render("PNG encoding failed")
+            throw PFError.render("PNG encoding failed")
         }
         return data as Data
     }
 
-    static func export(from input: URL, to output: URL, renderer: MavRenderer) async throws -> URL {
+    static func export(from input: URL, to output: URL, renderer: PFRenderer) async throws -> URL {
         let frame = try load(input)
-        let recipe = MavRenderRecipe(effects: [
+        let recipe = PFRenderRecipe(effects: [
             .exposure(ev: 0.3),
             .hlc(.init(intensity: 0.4))
         ])
@@ -125,7 +125,7 @@ import Foundation
 import PrismFlow
 
 func exportSelection(_ input: URL) async throws -> URL {
-    let renderer = try MavRenderer()
+    let renderer = try PFRenderer()
     let output = FileManager.default.temporaryDirectory
         .appendingPathComponent(UUID().uuidString)
         .appendingPathExtension("png")
@@ -133,7 +133,7 @@ func exportSelection(_ input: URL) async throws -> URL {
 }
 ```
 
-The output is an upright sRGB image. The example saves only pixels. To retain EXIF, location, depth, or other metadata, select the fields in your app and set the output orientation to `.up`. For a first troubleshooting step, use an empty `MavRenderRecipe()` and check orientation, color, and transparency.
+The output is an upright sRGB image. The example saves only pixels. To retain EXIF, location, depth, or other metadata, select the fields in your app and set the output orientation to `.up`. For a first troubleshooting step, use an empty `PFRenderRecipe()` and check orientation, color, and transparency.
 
 ### Run the sample export tool
 
@@ -154,22 +154,22 @@ build/Export input.png build/first-branch compare
 
 | Source | Initializer | Requirements |
 | --- | --- | --- |
-| Photo decoded by ImageIO or the photo library | `MavImageFrame(cgImage:orientation:timestamp:duration:)` | SDR with an explicit RGB color space. The upload converts pixels to sRGB. Preconvert images with a missing color space, DeviceRGB, HDR, or content headroom above 1. |
-| Metal texture | `MavImageFrame(texture:color:orientation:timestamp:duration:)` | A readable 2D texture on the renderer's device using `.bgra8Unorm`, `.rgba8Unorm`, `.rgba16Float`, or `.rgba32Float`. The legacy path excludes `.rgba32Float`. Avoid hardware `_srgb` formats and set `videoRange` to `false`. |
-| Camera or decoder pixel buffer | `MavImageFrame(pixelBuffer:fallback:orientation:timestamp:duration:)` | Progressive, Metal-compatible BGRA8 or bi-planar NV12 in full or video range. The SDK rejects 10-bit, interlaced, and other planar layouts. |
+| Photo decoded by ImageIO or the photo library | `PFImageFrame(cgImage:orientation:timestamp:duration:)` | SDR with an explicit RGB color space. The upload converts pixels to sRGB. Preconvert images with a missing color space, DeviceRGB, HDR, or content headroom above 1. |
+| Metal texture | `PFImageFrame(texture:color:orientation:timestamp:duration:)` | A readable 2D texture on the renderer's device using `.bgra8Unorm`, `.rgba8Unorm`, `.rgba16Float`, or `.rgba32Float`. The legacy path excludes `.rgba32Float`. Avoid hardware `_srgb` formats and set `videoRange` to `false`. |
+| Camera or decoder pixel buffer | `PFImageFrame(pixelBuffer:fallback:orientation:timestamp:duration:)` | Progressive, Metal-compatible BGRA8 or bi-planar NV12 in full or video range. The SDK rejects 10-bit, interlaced, and other planar layouts. |
 
 Keep the default `orientation` of `.up` for pixels that are already upright. Otherwise, supply the actual orientation of the sensor or photo. The optional `timestamp` and `duration` fields use `CMTime`. For video, provide both presentation timestamp (PTS) and frame duration when possible. You can set `blcHistory` after initialization. See [Frame history](video.md#frame-history).
 
 ### Color metadata
 
-Use `MavFrameColor.sRGB` for full-range RGB textures with sRGB encoding and premultiplied alpha. These fields describe how to interpret the input pixels.
+Use `PFFrameColor.sRGB` for full-range RGB textures with sRGB encoding and premultiplied alpha. These fields describe how to interpret the input pixels.
 
 | Field | Default and alternatives | Purpose |
 | --- | --- | --- |
-| `transfer` · `MavFrameColor.MavTransfer` | `.sRGB`, `.linear`, `.bt709` | Transfer curve used for decoding. Set `.linear` explicitly for linear textures. |
-| `alpha` · `MavFrameColor.MavAlpha` | `.premultiplied`, `.straight`, `.opaque` | How to reconstruct colors in BGRA and RGB textures. NV12 is opaque. |
-| `matrix` · `MavFrameColor.MavMatrix` | `.bt709` or `.bt601` | Coefficients for NV12 Y′CbCr to RGB conversion. |
-| `chromaSite` · `MavFrameColor.MavChromaSite` | `.center`, `.left`, `.topLeft`, `.top`, `.bottomLeft`, `.bottom` | Sample location on the NV12 chroma plane. |
+| `transfer` · `PFFrameColor.PFTransfer` | `.sRGB`, `.linear`, `.bt709` | Transfer curve used for decoding. Set `.linear` explicitly for linear textures. |
+| `alpha` · `PFFrameColor.PFAlpha` | `.premultiplied`, `.straight`, `.opaque` | How to reconstruct colors in BGRA and RGB textures. NV12 is opaque. |
+| `matrix` · `PFFrameColor.PFMatrix` | `.bt709` or `.bt601` | Coefficients for NV12 Y′CbCr to RGB conversion. |
+| `chromaSite` · `PFFrameColor.PFChromaSite` | `.center`, `.left`, `.topLeft`, `.top`, `.bottomLeft`, `.bottom` | Sample location on the NV12 chroma plane. |
 | `videoRange` | `false` | Direct RGB textures require full range. The pixel buffer format determines the actual NV12 range. |
 
 Core Video attachments take precedence over `fallback`. Supply fallback values only for known sources with missing metadata. Unsupported attachments, such as unsupported primaries or HDR transfer functions, still produce an error. BT.709 is the only supported explicit primaries attachment. When NV12 chroma location is missing, the adapter uses `fallback.chromaSite` if supplied and otherwise defaults to `.center`. The NV12 Y′ plane contains nonlinear luma.
@@ -180,13 +180,13 @@ import CoreVideo
 import Metal
 import PrismFlow
 
-func wrapLinearTexture(_ texture: MTLTexture) -> MavImageFrame {
-    MavImageFrame(texture: texture, color: .init(transfer: .linear, alpha: .premultiplied))
+func wrapLinearTexture(_ texture: MTLTexture) -> PFImageFrame {
+    PFImageFrame(texture: texture, color: .init(transfer: .linear, alpha: .premultiplied))
 }
 
-func wrapKnown709(_ buffer: CVPixelBuffer, pts: CMTime, duration: CMTime) -> MavImageFrame {
-    let fallback = MavFrameColor(chromaSite: .left, transfer: .bt709, alpha: .opaque, matrix: .bt709)
-    return MavImageFrame(pixelBuffer: buffer, fallback: fallback, timestamp: pts, duration: duration)
+func wrapKnown709(_ buffer: CVPixelBuffer, pts: CMTime, duration: CMTime) -> PFImageFrame {
+    let fallback = PFFrameColor(chromaSite: .left, transfer: .bt709, alpha: .opaque, matrix: .bt709)
+    return PFImageFrame(pixelBuffer: buffer, fallback: fallback, timestamp: pts, duration: duration)
 }
 ```
 
@@ -201,25 +201,25 @@ When you need only one result per frame, choose the corresponding method. All fo
 | `renderImage(_:recipe:size:colorSpace:mirrored:)` or `renderImage(_:recipe:options:)` | `CGImage` | Save, share, or build UI thumbnails. This requires GPU-to-CPU readback. |
 | `renderTexture(_:recipe:options:)` | `MTLTexture` | Feed a custom Metal pass with an independent BGRA8Unorm texture containing sRGB-encoded color and premultiplied alpha. |
 | `renderPixelBuffer(_:recipe:options:)` | `CVPixelBuffer` | Send BGRA buffers to a client that handles timing separately. |
-| `renderVideoFrame(_:recipe:options:)` | `MavRenderedVideoFrame` | Get `pixelBuffer`, `timestamp`, and `duration` together for recording or frame-by-frame export. |
+| `renderVideoFrame(_:recipe:options:)` | `PFRenderedVideoFrame` | Get `pixelBuffer`, `timestamp`, and `duration` together for recording or frame-by-frame export. |
 
-Initialize `MavRenderOptions` with `size`, `colorSpace`, and `mirrored`. The only supported `MavOutputColorSpace` is `.sRGB`. Set `outputID` to select a port, `namedInputs` to bind a second image, or `reuseEnabled` to diagnose resource slot reuse. Mirroring defaults to off and slot reuse to on.
+Initialize `PFRenderOptions` with `size`, `colorSpace`, and `mirrored`. The only supported `PFOutputColorSpace` is `.sRGB`. Set `outputID` to select a port, `namedInputs` to bind a second image, or `reuseEnabled` to diagnose resource slot reuse. Mirroring defaults to off and slot reuse to on.
 
-- `MavRenderSize.source` uses the pixel dimensions after orientation and cropping. Orientations that exchange axes swap width and height before cropping.
+- `PFRenderSize.source` uses the pixel dimensions after orientation and cropping. Orientations that exchange axes swap width and height before cropping.
 - `.pixel(width:height:)` resamples to the specified positive integer dimensions. To preserve aspect ratio, calculate the target dimensions or crop first. For a centered square in an upright 4032 × 3024 photo, use `CGRect(x: 0.125, y: 0, width: 0.75, height: 1)`. This gives 3024 × 3024 pixels before scaling to 1080 × 1080.
-- `mirrored` flips the final output horizontally, including overlaid layers. To mirror only the viewfinder, use `MavPreviewView.mirrored`.
+- `mirrored` flips the final output horizontally, including overlaid layers. To mirror only the viewfinder, use `PFPreviewView.mirrored`.
 
 ```swift
 import CoreGraphics
 import Metal
 import PrismFlow
 
-func squareCover(_ frame: MavImageFrame, renderer: MavRenderer) async throws -> MTLTexture {
-    let recipe = MavRenderRecipe(
+func squareCover(_ frame: PFImageFrame, renderer: PFRenderer) async throws -> MTLTexture {
+    let recipe = PFRenderRecipe(
         effects: [.exposure(ev: 0.2)],
         crop: CGRect(x: 0.125, y: 0, width: 0.75, height: 1)
     )
-    let options = MavRenderOptions(size: .pixel(width: 1080, height: 1080))
+    let options = PFRenderOptions(size: .pixel(width: 1080, height: 1080))
     return try await renderer.renderTexture(frame, recipe: recipe, options: options)
 }
 ```
@@ -233,14 +233,14 @@ import Foundation
 import Metal
 import PrismFlow
 
-func renderProducts(_ frame: MavImageFrame, renderer: MavRenderer) async throws -> MavFrameResult {
-    let recipe = try MavRenderRecipe.build { builder in
+func renderProducts(_ frame: PFImageFrame, renderer: PFRenderer) async throws -> PFFrameResult {
+    let recipe = try PFRenderRecipe.build { builder in
         let base = builder.source.llie()
         let final = base.hlc()
         builder.output(base, id: "base")
         builder.output(final, id: "enhanced")
     }
-    let requests: [String: MavOutputRequest] = [
+    let requests: [String: PFOutputRequest] = [
         "tile": .init(.texture, outputID: "enhanced", size: .pixel(width: 640, height: 480),
                       processAtSourceSize: true),
         "save": .init(.image, outputID: "enhanced", processAtSourceSize: true),
@@ -257,7 +257,7 @@ func renderProducts(_ frame: MavImageFrame, renderer: MavRenderer) async throws 
 }
 ```
 
-| `MavOutputRequest` field | Behavior |
+| `PFOutputRequest` field | Behavior |
 | --- | --- |
 | `format` | `.image` returns a CGImage, `.texture` returns encoded BGRA8, and `.videoFrame` returns a video frame. Depending on the selected port, `.analysis` returns a working-space texture, mask, luminance texture, or buffer. |
 | `outputID` | If omitted, follows the [primary output rules](recipes.md#primary-and-named-outputs). Select a port explicitly when a recipe has multiple outputs and no primary result. |
@@ -267,7 +267,7 @@ func renderProducts(_ frame: MavImageFrame, renderer: MavRenderer) async throws 
 
 Non-image analysis ports require the original dimensions, the full region, and no mirroring. `.analysis` only delivers results that an operation produces. To obtain a luminance texture, mask, or report, declare, populate, and export the corresponding port in the operation.
 
-`MavFrameResult` includes `frameID`, the primary frame's `timestamp` and `duration`, `outputs`, `plan`, `timings`, and `elapsedSeconds`. Each dictionary entry holds a `Result<MavFrameOutput, Error>`. Calling `try result.output("save")` throws that output's error or reports an unknown key. Handle entries individually to keep successful outputs. Failures in whole-frame compilation or GPU execution propagate from `render` itself.
+`PFFrameResult` includes `frameID`, the primary frame's `timestamp` and `duration`, `outputs`, `plan`, `timings`, and `elapsedSeconds`. Each dictionary entry holds a `Result<PFFrameOutput, Error>`. Calling `try result.output("save")` throws that output's error or reports an unknown key. Handle entries individually to keep successful outputs. Failures in whole-frame compilation or GPU execution propagate from `render` itself.
 
 ## Public type index
 
@@ -275,15 +275,15 @@ Follow the topic links for examples or the definition links for source code. Fin
 
 | Topic | Public types | Definitions |
 | --- | --- | --- |
-| [Set up the renderer](#create-and-retain-a-renderer) | `MavRenderer` | [Renderer](../../PrismFlow/API/MavRenderer.swift) |
-| [Inputs and color](#input-formats-and-orientation) | `MavImageFrame`, `MavFrameColor`, `MavFrameColor.MavTransfer`, `MavFrameColor.MavAlpha`, `MavFrameColor.MavMatrix`, `MavFrameColor.MavChromaSite` | [Frame](../../PrismFlow/API/MavImageFrame.swift) |
-| [Sizes and results](#request-multiple-outputs) | `MavRenderSize`, `MavOutputColorSpace`, `MavRenderOptions`, `MavOutputRequest.Format`, `MavFrameResult`, `MavFrameOutput`, `MavRenderedVideoFrame` | [Options](../../PrismFlow/API/MavRenderOptions.swift) · [Result](../../PrismFlow/API/MavImageFrame.swift) |
-| [Recipes and steps](recipes.md#choose-a-recipe-structure) | `MavRenderRecipe`, `MavRecipeBuilder.Image`, `MavFilterStep.MavKind`, `MavRecipeInput`, `MavRecipeOutput`, `MavRecipeValue`, `MavRecipeValueType` | [Recipe](../../PrismFlow/API/MavRenderRecipe.swift) · [Builder](../../PrismFlow/API/MavRecipeBuilder.swift) · [Step](../../PrismFlow/API/MavFilterStep.swift) |
-| [Built-in filters](recipes.md#built-in-filter-parameters) | `MavLLIEUniform`, `MavHLCUniform`, `MavBLCUniform`, `MavDCPUniform`, `MavBlendMode`, `MavColorAdjustmentPass.MavParameters` | [Operations](../../PrismFlow/Operations/) |
-| [Layers and watermarks](recipes.md#luts-and-watermarks) | `MavLayer`, `MavCompositeUniform` | [Layer](../../PrismFlow/API/MavRenderRecipe.swift) · [Composite](../../PrismFlow/API/MavFilterStep.swift) |
-| [Live preview](video.md#standalone-preview) | `MavPreviewPlatformView`, `MavPreviewView`, `MavPreviewViewDelegate`, `MavMetalPreviewDriver` | [Preview](../../PrismFlow/Preview/) |
-| [Render sessions](video.md#render-sessions) | `MavRenderSession.State`, `MavSubmissionStatus`, `MavSessionEvent`, `MavBLCHistory` | [Session](../../PrismFlow/API/MavRenderSession.swift) · [History](../../PrismFlow/Operations/MavBLCPass.swift) |
-| [Timing and delivery](video.md#frame-matching) | `MavFrameSyncOptions.Missing`, `MavFrameMatch.Reason`, `MavVideoFrameWriter`, `MavSessionDelivery`, `MavDeliveryPolicy` | [Synchronizer](../../PrismFlow/Pipeline/MavFrameSynchronizer.swift) · [Dispatcher](../../PrismFlow/Pipeline/MavOutputDispatcher.swift) |
-| [Custom algorithms](extensions.md) | `MavCustomFilter`, `MavCustomOperation`, `MavOperationLayout`, `MavComputePass.Resource`, `Grid`, `Binding` | [Filters](../../PrismFlow/API/MavCustomFilter.swift) · [Operations](../../PrismFlow/API/MavCustomOperation.swift) |
-| [Resources and dispatch](extensions.md#describe-resources-and-dispatch) | `MavResourceDescriptor`, `MavTextureDescriptor.Content`, `MavBufferDescriptor`, `MavResourceAccess`, `MavDispatchDescriptor`, `MavHistoryRequirement.Policy` | [Resources](../../PrismFlow/Compiler/MavResourceDescriptor.swift) · [Dispatch](../../PrismFlow/Compiler/MavPassDescriptor.swift) · [History](../../PrismFlow/Compiler/MavOperationDescriptor.swift) |
-| [Plans and errors](diagnostics.md) | `MavRenderPlanInfo`, `MavFrameTimings`, `MavError.MavRecipeErrorCode` | [Plan](../../PrismFlow/API/MavRenderOptions.swift) · [Errors](../../PrismFlow/Base/MavError.swift) |
+| [Set up the renderer](#create-and-retain-a-renderer) | `PFRenderer` | [Renderer](../../PrismFlow/API/PFRenderer.swift) |
+| [Inputs and color](#input-formats-and-orientation) | `PFImageFrame`, `PFFrameColor`, `PFFrameColor.PFTransfer`, `PFFrameColor.PFAlpha`, `PFFrameColor.PFMatrix`, `PFFrameColor.PFChromaSite` | [Frame](../../PrismFlow/API/PFImageFrame.swift) |
+| [Sizes and results](#request-multiple-outputs) | `PFRenderSize`, `PFOutputColorSpace`, `PFRenderOptions`, `PFOutputRequest.Format`, `PFFrameResult`, `PFFrameOutput`, `PFRenderedVideoFrame` | [Options](../../PrismFlow/API/PFRenderOptions.swift) · [Result](../../PrismFlow/API/PFImageFrame.swift) |
+| [Recipes and steps](recipes.md#choose-a-recipe-structure) | `PFRenderRecipe`, `PFRecipeBuilder.Image`, `PFFilterStep.PFKind`, `PFRecipeInput`, `PFRecipeOutput`, `PFRecipeValue`, `PFRecipeValueType` | [Recipe](../../PrismFlow/API/PFRenderRecipe.swift) · [Builder](../../PrismFlow/API/PFRecipeBuilder.swift) · [Step](../../PrismFlow/API/PFFilterStep.swift) |
+| [Built-in filters](recipes.md#built-in-filter-parameters) | `PFLLIEUniform`, `PFHLCUniform`, `PFBLCUniform`, `PFDCPUniform`, `PFBlendMode`, `PFColorAdjustmentPass.PFParameters` | [Operations](../../PrismFlow/Operations/) |
+| [Layers and watermarks](recipes.md#luts-and-watermarks) | `PFLayer`, `PFCompositeUniform` | [Layer](../../PrismFlow/API/PFRenderRecipe.swift) · [Composite](../../PrismFlow/API/PFFilterStep.swift) |
+| [Live preview](video.md#standalone-preview) | `PFPreviewPlatformView`, `PFPreviewView`, `PFPreviewViewDelegate`, `PFMetalPreviewDriver` | [Preview](../../PrismFlow/Preview/) |
+| [Render sessions](video.md#render-sessions) | `PFRenderSession.State`, `PFSubmissionStatus`, `PFSessionEvent`, `PFBLCHistory` | [Session](../../PrismFlow/API/PFRenderSession.swift) · [History](../../PrismFlow/Operations/PFBLCPass.swift) |
+| [Timing and delivery](video.md#frame-matching) | `PFFrameSyncOptions.Missing`, `PFFrameMatch.Reason`, `PFVideoFrameWriter`, `PFSessionDelivery`, `PFDeliveryPolicy` | [Synchronizer](../../PrismFlow/Pipeline/PFFrameSynchronizer.swift) · [Dispatcher](../../PrismFlow/Pipeline/PFOutputDispatcher.swift) |
+| [Custom algorithms](extensions.md) | `PFCustomFilter`, `PFCustomOperation`, `PFOperationLayout`, `PFComputePass.Resource`, `Grid`, `Binding` | [Filters](../../PrismFlow/API/PFCustomFilter.swift) · [Operations](../../PrismFlow/API/PFCustomOperation.swift) |
+| [Resources and dispatch](extensions.md#describe-resources-and-dispatch) | `PFResourceDescriptor`, `PFTextureDescriptor.Content`, `PFBufferDescriptor`, `PFResourceAccess`, `PFDispatchDescriptor`, `PFHistoryRequirement.Policy` | [Resources](../../PrismFlow/Compiler/PFResourceDescriptor.swift) · [Dispatch](../../PrismFlow/Compiler/PFPassDescriptor.swift) · [History](../../PrismFlow/Compiler/PFOperationDescriptor.swift) |
+| [Plans and errors](diagnostics.md) | `PFRenderPlanInfo`, `PFFrameTimings`, `PFError.PFRecipeErrorCode` | [Plan](../../PrismFlow/API/PFRenderOptions.swift) · [Errors](../../PrismFlow/Base/PFError.swift) |

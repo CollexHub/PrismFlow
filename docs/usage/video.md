@@ -4,43 +4,43 @@
 
 | Goal | Frame submission | Ordering and acceptance |
 | --- | --- | --- |
-| Camera viewfinder or editor preview | `MavPreviewView.submit(_:)` or a delegate supplying the next frame | A new frame replaces any pending frame to minimize latency. |
+| Camera viewfinder or editor preview | `PFPreviewView.submit(_:)` or a delegate supplying the next frame | A new frame replaces any pending frame to minimize latency. |
 | Frame-by-frame export from a video file | Call `try await renderer.renderVideoFrame` for each frame, then wait for the encoder to consume it. | Finish each frame before reading the next. The app manages progress, audio, timing, and cancellation. |
-| Shared preview, recording, and snapshots or synchronized inputs | `MavRenderSession.submit(_:to:frameID:)` | Primary frames trigger rendering. Auxiliary streams follow the matching policy. Each output has its own consumer queue. |
+| Shared preview, recording, and snapshots or synchronized inputs | `PFRenderSession.submit(_:to:frameID:)` | Primary frames trigger rendering. Auxiliary streams follow the matching policy. Each output has its own consumer queue. |
 | Inputs already paired by the app | `submitGroup(_:namedInputs:frameID:)` or `renderer.render` | Complete groups skip the wait for auxiliary frames. Prefer an awaited call when offline export needs confirmation per frame. |
 
 ## Standalone preview
 
 ### Push or pull frames
 
-Use `MavPreviewView` on the main thread. Its base type `MavPreviewPlatformView` maps to NSView on macOS and UIView on iOS and visionOS. Create a view and renderer with `try MavPreviewView(frame:device:)` or share existing resources with `MavPreviewView(frame:renderer:)`. The following controller works with an existing capture pipeline.
+Use `PFPreviewView` on the main thread. Its base type `PFPreviewPlatformView` maps to NSView on macOS and UIView on iOS and visionOS. Create a view and renderer with `try PFPreviewView(frame:device:)` or share existing resources with `PFPreviewView(frame:renderer:)`. The following controller works with an existing capture pipeline.
 
 ```swift
 import PrismFlow
 
 @MainActor
-final class LivePreview: MavPreviewViewDelegate {
-    let view: MavPreviewView
-    var pullFrame: (() -> MavImageFrame?)?
-    var onFrame: ((MavRenderedVideoFrame) -> Void)?
+final class LivePreview: PFPreviewViewDelegate {
+    let view: PFPreviewView
+    var pullFrame: (() -> PFImageFrame?)?
+    var onFrame: ((PFRenderedVideoFrame) -> Void)?
 
-    init(renderer: MavRenderer) {
-        view = MavPreviewView(renderer: renderer)
-        view.recipe = MavRenderRecipe(effects: [.exposure(ev: 0.15)])
+    init(renderer: PFRenderer) {
+        view = PFPreviewView(renderer: renderer)
+        view.recipe = PFRenderRecipe(effects: [.exposure(ev: 0.15)])
         view.mirrored = false
         view.isFrameOutputEnabled = false
         view.delegate = self
     }
 
-    func nextFrame(in preview: MavPreviewView) -> MavImageFrame? {
+    func nextFrame(in preview: PFPreviewView) -> PFImageFrame? {
         pullFrame?()
     }
 
-    func preview(_ preview: MavPreviewView, didOutput frame: MavRenderedVideoFrame) {
+    func preview(_ preview: PFPreviewView, didOutput frame: PFRenderedVideoFrame) {
         onFrame?(frame)
     }
 
-    func preview(_ preview: MavPreviewView, didFail error: Error) {
+    func preview(_ preview: PFPreviewView, didFail error: Error) {
         print("Preview failed", error)
     }
 
@@ -58,7 +58,7 @@ final class LivePreview: MavPreviewViewDelegate {
 4. If no drawable is available, the view keeps the pending request until a newer pushed frame replaces it or display resumes. Refresh rate and view state affect preview. Use a session for recordings that require ordered frames.
 5. Call `close()` when leaving the screen. `stop()` permanently stops the view. Create a new one when returning.
 
-With an existing `MTKView`, retain a `MavMetalPreviewDriver(view:renderer:)` and call `driver.submit(frame, recipe: recipe)` from the capture queue. The driver sets the device, BGRA8 surface, and delegate. Configure `mirrored` and `onError` as needed and call `stop()` when finished. MetalKit invokes `draw(in:)` and `mtkView(_:drawableSizeWillChange:)`. Use only one driver per view.
+With an existing `MTKView`, retain a `PFMetalPreviewDriver(view:renderer:)` and call `driver.submit(frame, recipe: recipe)` from the capture queue. The driver sets the device, BGRA8 surface, and delegate. Configure `mirrored` and `onError` as needed and call `stop()` when finished. MetalKit invokes `draw(in:)` and `mtkView(_:drawableSizeWillChange:)`. Use only one driver per view.
 
 ### Wrap a captured sample with its timing
 
@@ -72,11 +72,11 @@ import PrismFlow
 
 func cameraFrame(_ sample: CMSampleBuffer,
                  orientation: CGImagePropertyOrientation,
-                 fallback: MavFrameColor? = nil) -> MavImageFrame? {
+                 fallback: PFFrameColor? = nil) -> PFImageFrame? {
     guard let pixels = CMSampleBufferGetImageBuffer(sample) else { return nil }
     let pts = CMSampleBufferGetPresentationTimeStamp(sample)
     let duration = CMSampleBufferGetDuration(sample)
-    return MavImageFrame(
+    return PFImageFrame(
         pixelBuffer: pixels, fallback: fallback, orientation: orientation,
         timestamp: pts.isNumeric ? pts : nil,
         duration: duration.isNumeric ? duration : nil
@@ -95,7 +95,7 @@ import CoreMedia
 import CoreVideo
 import PrismFlow
 
-actor MovieSink: MavVideoFrameWriter {
+actor MovieSink: PFVideoFrameWriter {
     private let writer: AVAssetWriter
     private let receiver: AVAssetWriterInput.PixelBufferReceiver
     private let width: Int
@@ -107,7 +107,7 @@ actor MovieSink: MavVideoFrameWriter {
     init(url: URL, width: Int, height: Int) throws {
         guard width > 0, height > 0, width.isMultiple(of: 2), height.isMultiple(of: 2),
               !FileManager.default.fileExists(atPath: url.path) else {
-            throw MavError.render("Use positive even dimensions and a new MOV file path")
+            throw PFError.render("Use positive even dimensions and a new MOV file path")
         }
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         let settings: [String: Any] = [
@@ -117,26 +117,26 @@ actor MovieSink: MavVideoFrameWriter {
         ]
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         guard writer.canApply(outputSettings: settings, forMediaType: .video),
-              writer.canAdd(input) else { throw MavError.render("This device does not support the requested writer settings") }
+              writer.canAdd(input) else { throw PFError.render("This device does not support the requested writer settings") }
         self.width = width
         self.height = height
         self.writer = writer
         self.receiver = writer.inputPixelBufferReceiver(for: input, pixelBufferAttributes: nil)
     }
 
-    func append(_ frame: MavRenderedVideoFrame) async throws {
+    func append(_ frame: PFRenderedVideoFrame) async throws {
         if let failure { throw failure }
-        guard !closed else { throw MavError.render("The writer is closed") }
+        guard !closed else { throw PFError.render("The writer is closed") }
         do {
             try Task.checkCancellation()
             guard let pts = frame.timestamp, pts.isNumeric,
                   CVPixelBufferGetWidth(frame.pixelBuffer) == width,
                   CVPixelBufferGetHeight(frame.pixelBuffer) == height else {
-                throw MavError.render("Invalid video dimensions or timestamp")
+                throw PFError.render("Invalid video dimensions or timestamp")
             }
             if let previous = lastPTS {
                 guard CMTimeCompare(pts, previous) > 0 else {
-                    throw MavError.render("Presentation timestamps must increase")
+                    throw PFError.render("Presentation timestamps must increase")
                 }
             } else {
                 try writer.start()
@@ -156,11 +156,11 @@ actor MovieSink: MavVideoFrameWriter {
         if let failure { throw failure }
         guard !closed else { return }
         closed = true
-        guard lastPTS != nil else { throw MavError.render("No video frames were written") }
+        guard lastPTS != nil else { throw PFError.render("No video frames were written") }
         receiver.finish()
         await writer.finishWriting()
         guard writer.status == .completed else {
-            throw writer.error ?? MavError.render("Could not finalize the MOV file")
+            throw writer.error ?? PFError.render("Could not finalize the MOV file")
         }
     }
 
@@ -171,7 +171,7 @@ actor MovieSink: MavVideoFrameWriter {
 }
 ```
 
-`MavVideoFrameWriter` requires `append(_:) async throws` and provides an empty default implementation of `finish()`. File writers must implement finalization. This example starts the session at the first PTS and uses subsequent timestamps for placement. It leaves the last frame duration unspecified. Keep the pixel buffer read-only while encoding. The host handles precise final-frame duration, audio synchronization, and file segmentation according to the container format. Never send concurrent writes from two outputs to one `MovieSink`.
+`PFVideoFrameWriter` requires `append(_:) async throws` and provides an empty default implementation of `finish()`. File writers must implement finalization. This example starts the session at the first PTS and uses subsequent timestamps for placement. It leaves the last frame duration unspecified. Keep the pixel buffer read-only while encoding. The host handles precise final-frame duration, audio synchronization, and file segmentation according to the container format. Never send concurrent writes from two outputs to one `MovieSink`.
 
 ### Export offline, one frame at a time
 
@@ -180,12 +180,12 @@ import Foundation
 import PrismFlow
 
 func exportFrames<Frames: AsyncSequence>(_ frames: Frames, to url: URL,
-                                         renderer: MavRenderer) async throws
-where Frames.Element == MavImageFrame {
+                                         renderer: PFRenderer) async throws
+where Frames.Element == PFImageFrame {
     let writer = try MovieSink(url: url, width: 1920, height: 1080)
-    let options = MavRenderOptions(size: .pixel(width: 1920, height: 1080))
-    let recipe = MavRenderRecipe(effects: [.blc(), .hlc()])
-    let history = MavBLCHistory()
+    let options = PFRenderOptions(size: .pixel(width: 1920, height: 1080))
+    let recipe = PFRenderRecipe(effects: [.blc(), .hlc()])
+    let history = PFBLCHistory()
     do {
         for try await source in frames {
             try Task.checkCancellation()
@@ -215,8 +215,8 @@ import Foundation
 import CoreGraphics
 import PrismFlow
 
-func dualRecipe() throws -> MavRenderRecipe {
-    try MavRenderRecipe.build { b in
+func dualRecipe() throws -> PFRenderRecipe {
+    try PFRenderRecipe.build { b in
         let rear = b.source.llie().blc()
         let front = b.input("front").exposure(ev: 0.15)
         let pip = rear.composite(front, rect: CGRect(x: 0.65, y: 0.05, width: 0.3, height: 0.3))
@@ -226,8 +226,8 @@ func dualRecipe() throws -> MavRenderRecipe {
 }
 
 @MainActor
-func startCameraSession(view: MavPreviewView, writer: MovieSink) async throws -> MavRenderSession {
-    let timing = MavFrameSyncOptions(
+func startCameraSession(view: PFPreviewView, writer: MovieSink) async throws -> PFRenderSession {
+    let timing = PFFrameSyncOptions(
         tolerance: 0.022, maximumAge: 0.08, maximumWait: 0.03,
         capacity: 6, missing: .useLatest
     )
@@ -255,7 +255,7 @@ func startCameraSession(view: MavPreviewView, writer: MovieSink) async throws ->
     return session
 }
 
-func feedCamera(_ frame: MavImageFrame, cameraID: String, session: MavRenderSession) {
+func feedCamera(_ frame: PFImageFrame, cameraID: String, session: PFRenderSession) {
     switch session.submit(frame, to: cameraID) {
     case .accepted(let id, let skipped):
         if !skipped.isEmpty { print("Skipped outputs for frame", id, skipped) }
@@ -276,21 +276,21 @@ func feedCamera(_ frame: MavImageFrame, cameraID: String, session: MavRenderSess
 import CoreGraphics
 import PrismFlow
 
-func takePhoto(_ session: MavRenderSession) async throws -> CGImage {
+func takePhoto(_ session: PFRenderSession) async throws -> CGImage {
     try await session.capture("shutter", size: .source, outputID: "rearOnly")
 }
 
-func stopRecording(_ session: MavRenderSession) async throws {
+func stopRecording(_ session: PFRenderSession) async throws {
     try await session.finishOutput("record")
 }
 
 @MainActor
-func closeCamera(_ session: MavRenderSession, view: MavPreviewView) async throws {
+func closeCamera(_ session: PFRenderSession, view: PFPreviewView) async throws {
     defer { view.stop() }
     try await session.finish()
 }
 
-func abortCamera(_ session: MavRenderSession, writer: MovieSink) async {
+func abortCamera(_ session: PFRenderSession, writer: MovieSink) async {
     session.cancel()
     await writer.abort()
 }
@@ -304,7 +304,7 @@ func abortCamera(_ session: MavRenderSession, writer: MovieSink) async {
 
 ### Frame matching
 
-| `MavFrameSyncOptions` | Default | Rule |
+| `PFFrameSyncOptions` | Default | Rule |
 | --- | --- | --- |
 | `tolerance` | 0.022 s | Choose the buffered candidate with the smallest absolute timestamp difference within this tolerance. |
 | `maximumAge` | 0.1 s | Reject candidates older than the primary frame by more than this limit. |
@@ -317,13 +317,13 @@ Choose `.drop` to drop the frame, `.fail` to report a frame error, `.useLatest` 
 
 For a rear camera PTS of 1.000 s and front camera candidates at 0.986 s and 1.026 s, the default tolerance selects 0.986 s and reports `delta = -0.014`. If only 0.940 s is available, `.useLatest` checks its age after the timeout. Primary timestamps must increase. Independent auxiliary frames can arrive out of order. Duplicate or stale samples may be dropped. One auxiliary frame can match several primary frames.
 
-`MavFrameMatch` records the source `frameID`, `timestamp`, time difference `delta` in seconds relative to the primary frame, and `reason`. Possible reasons are `.primary`, `.sameFrame`, `.nearest`, `.latest`, and `.explicit`. Track the job using the primary ID from `MavSubmissionStatus.accepted`. See `matches` for source IDs. For auxiliary inputs, acceptance means only that a frame entered the synchronization queue.
+`PFFrameMatch` records the source `frameID`, `timestamp`, time difference `delta` in seconds relative to the primary frame, and `reason`. Possible reasons are `.primary`, `.sameFrame`, `.nearest`, `.latest`, and `.explicit`. Track the job using the primary ID from `PFSubmissionStatus.accepted`. See `matches` for source IDs. For auxiliary inputs, acceptance means only that a frame entered the synchronization queue.
 
 ```swift
 import PrismFlow
 
-func submitPaired(back: MavImageFrame, front: MavImageFrame, sourceID: UInt64,
-                  to session: MavRenderSession) -> MavSubmissionStatus {
+func submitPaired(back: PFImageFrame, front: PFImageFrame, sourceID: UInt64,
+                  to session: PFRenderSession) -> PFSubmissionStatus {
     session.submitGroup(back, namedInputs: ["front": front], frameID: sourceID)
 }
 ```
@@ -335,27 +335,27 @@ For recipes without named outputs, `bindPreview`, `bindVideo`, `bindAnalysis`, a
 ```swift
 import PrismFlow
 
-func addLiveOutput(_ session: MavRenderSession,
-                   send: @escaping @Sendable (MavRenderedVideoFrame) async throws -> Void) throws {
-    let request = MavOutputRequest(.videoFrame, outputID: "mixed",
+func addLiveOutput(_ session: PFRenderSession,
+                   send: @escaping @Sendable (PFRenderedVideoFrame) async throws -> Void) throws {
+    let request = PFOutputRequest(.videoFrame, outputID: "mixed",
                                    size: .pixel(width: 960, height: 540),
                                    processAtSourceSize: true)
     try session.bindOutput("stream", request: request, policy: .dropWhenBusy(capacity: 2)) { item in
         guard case .videoFrame(let frame) = item.value else {
-            throw MavError.render("The streaming output requires a video frame")
+            throw PFError.render("The streaming output requires a video frame")
         }
         try await send(frame)
     }
 }
 ```
 
-| `MavDeliveryPolicy` | Behavior at capacity | When to use it |
+| `PFDeliveryPolicy` | Behavior at capacity | When to use it |
 | --- | --- | --- |
 | `.ordered(capacity:)` | Reserves space before GPU work. A full queue rejects the entire primary frame. `bindVideo` defaults to 4. | Record in primary timestamp order. Track rejections upstream and decide whether to lower the frame rate, reduce work, or stop recording. |
 | `.latest` | After the current callback returns, consume only the newest pending result. | Preview and `bindAnalysis` when skipping frames is acceptable. Avoid this for statistics that require every frame. |
 | `.dropWhenBusy(capacity:)` | Skip this output for the current frame and let the others continue. Check `skippedOutputs`. | Live streaming or auxiliary consumers that allow subsampling. |
 
-In `MavSessionDelivery`, `id` names the delivery, `frameID` identifies the primary job, and `value` holds a `MavFrameOutput`. The primary frame supplies `timestamp`, `duration`, and `sourceOrientation`. Use `matches` to trace the sources. `outputToSource` maps normalized output coordinates to the upright primary canvas, accounting for the recipe crop, request crop, and mirroring. Handle custom warps and coordinates inside picture-in-picture layers separately. Inspect `plan`, `timings`, and `elapsedSeconds` for diagnostics.
+In `PFSessionDelivery`, `id` names the delivery, `frameID` identifies the primary job, and `value` holds a `PFFrameOutput`. The primary frame supplies `timestamp`, `duration`, and `sourceOrientation`. Use `matches` to trace the sources. `outputToSource` maps normalized output coordinates to the upright primary canvas, accounting for the recipe crop, request crop, and mirroring. Handle custom warps and coordinates inside picture-in-picture layers separately. Inspect `plan`, `timings`, and `elapsedSeconds` for diagnostics.
 
 Callbacks run serially on each consumer’s own queue. Return only after consumption finishes. Returning immediately after starting a new task defeats the queue’s capacity limit. Never wait inside a callback for `finishOutput`, `flush`, or `finish` to drain that same callback. Retain delivered video frames until encoding completes. A `.rendered` event means the SDK produced results. A consumer may still report `.consumerFailed` afterward.
 
@@ -373,6 +373,6 @@ Callbacks run serially on each consumer’s own queue. Return only after consump
 
 ## Frame history
 
-For offline frame-by-frame rendering, assign the same `MavBLCHistory` to `frame.blcHistory` for frames from one stream. Use textures or pixel buffers with valid timing and request video frames or textures. Still images and ordinary CGImage-only offscreen jobs meter independently. Call `history.reset()` when changing sources or seeking. Sessions manage history per instance and generation. Use `session.resetStream()` there.
+For offline frame-by-frame rendering, assign the same `PFBLCHistory` to `frame.blcHistory` for frames from one stream. Use textures or pixel buffers with valid timing and request video frames or textures. Still images and ordinary CGImage-only offscreen jobs meter independently. Call `history.reset()` when changing sources or seeking. Sessions manage history per instance and generation. Use `session.resetStream()` there.
 
 BLC reads the last completed compatible frame’s state. It meters again if the PTS is invalid, the time difference is nonpositive or exceeds one second, or parameters or canvas dimensions are incompatible. Only successful, uncancelled GPU work can publish history. For strict dependence on the previous frame’s final state, await offline renders sequentially. Give each camera or independent video its own offscreen history.

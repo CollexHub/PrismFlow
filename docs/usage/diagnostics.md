@@ -10,12 +10,12 @@
 import Foundation
 import PrismFlow
 
-func inspectAndRender(_ frame: MavImageFrame, renderer: MavRenderer) async throws -> MavFrameResult {
-    let recipe = try MavRenderRecipe { input in
+func inspectAndRender(_ frame: PFImageFrame, renderer: PFRenderer) async throws -> PFFrameResult {
+    let recipe = try PFRenderRecipe { input in
         let base = input.llie().blc()
         return base.hlc().blend(base.gaussianBlur(radius: 10), opacity: 0.3)
     }
-    let requests: [String: MavOutputRequest] = [
+    let requests: [String: PFOutputRequest] = [
         "preview": .init(.texture, size: .pixel(width: 1280, height: 720), processAtSourceSize: true),
         "movie": .init(.videoFrame, processAtSourceSize: true)
     ]
@@ -38,7 +38,7 @@ func inspectAndRender(_ frame: MavImageFrame, renderer: MavRenderer) async throw
 }
 ```
 
-### Interpret MavRenderPlanInfo
+### Interpret PFRenderPlanInfo
 
 | Field | Meaning | What to check |
 | --- | --- | --- |
@@ -55,7 +55,7 @@ func inspectAndRender(_ frame: MavImageFrame, renderer: MavRenderer) async throw
 
 The example creates two outputs from one enhanced image. Use `operationCounts` to check how many BLC instances ran. Each BLC instance uses four compute dispatches. DCP uses one clear and eleven compute dispatches. Upright inputs with matching dimensions can skip identity geometry transforms. Account for color decoding, geometry transforms, output encoding, and readback according to the source and destination specifications. The [candidate build notes](../render-recipe-release-candidate.md) include measurements for specific plans.
 
-### Interpret MavFrameTimings
+### Interpret PFFrameTimings
 
 All times are in seconds. `preparation` measures frame preparation up to scheduling. `queueWait` measures time waiting for encoding. `encoding` measures CPU command encoding. `gpu` reports GPU execution time, or `nil` when the device supplies no valid timing. `delivery` includes post-GPU result preparation, readback, and image construction.
 
@@ -88,22 +88,22 @@ import PrismFlow
 
 @MainActor
 final class PhotoSlider {
-    private let renderer: MavRenderer
+    private let renderer: PFRenderer
     private var pending: Task<Void, Never>?
     private var revision: UInt64 = 0
     var show: ((CGImage) -> Void)?
     var report: ((Error) -> Void)?
 
-    init(renderer: MavRenderer) { self.renderer = renderer }
+    init(renderer: PFRenderer) { self.renderer = renderer }
 
-    func update(_ frame: MavImageFrame, ev: Float) {
+    func update(_ frame: PFImageFrame, ev: Float) {
         cancel()
         let current = revision
         let renderer = self.renderer
         pending = Task { [weak self] in
             do {
                 try await Task.sleep(for: .milliseconds(40))
-                let recipe = MavRenderRecipe(effects: [.exposure(ev: ev)])
+                let recipe = PFRenderRecipe(effects: [.exposure(ev: ev)])
                 let image = try await renderer.renderImage(frame, recipe: recipe)
                 try Task.checkCancellation()
                 guard let self, self.revision == current else { return }
@@ -132,7 +132,7 @@ Use a frame sized for interactive preview and process the original image on fina
 1. Recipe construction, decoding, and `validateReferences` report structural, version, and reference problems. Malformed JSON can also throw `DecodingError` directly.
 2. `renderer.prepare` additionally checks active inputs, custom implementations, target dimensions, and estimated memory. A session’s `prepare()` has no actual frame to inspect, so its checks are narrower.
 3. An asynchronous render throws for whole-frame failures. For multiple outputs, also inspect each `Result` in `outputs`. Catch `CancellationError` separately.
-4. For sessions, inspect the immediate `accepted`, `dropped`, or `rejected` result from `submit`. Each accepted primary frame receives one `MavSessionEvent` of type `rendered`, `failed`, `dropped`, or `cancelled`. Consumer and update failures arrive separately. Wait for the writer to finish even after `rendered`.
+4. For sessions, inspect the immediate `accepted`, `dropped`, or `rejected` result from `submit`. Each accepted primary frame receives one `PFSessionEvent` of type `rendered`, `failed`, `dropped`, or `cancelled`. Consumer and update failures arrive separately. Wait for the writer to finish even after `rendered`.
 
 ```swift
 import Foundation
@@ -140,7 +140,7 @@ import PrismFlow
 
 func describeFailure(_ error: Error) -> String {
     if error is CancellationError { return "Request cancelled" }
-    guard let sdk = error as? MavError else { return error.localizedDescription }
+    guard let sdk = error as? PFError else { return error.localizedDescription }
     switch sdk {
     case let .recipe(code, message, nodeIndex, stepID, port):
         let index = nodeIndex.map { String($0) } ?? "-"
@@ -159,7 +159,7 @@ func describeFailure(_ error: Error) -> String {
 
 ### Recipe errors
 
-Use `MavError.MavRecipeErrorCode` from `MavError.recipe` to choose a recovery path. Inspect `message`, `stepID`, `nodeIndex`, and `port` when available. `nodeIndex` refers to the original effects array or a compiler-generated position. GPU execution order can differ. A subrecipe’s step path can include its enclosing instance name.
+Use `PFError.PFRecipeErrorCode` from `PFError.recipe` to choose a recovery path. Inspect `message`, `stepID`, `nodeIndex`, and `port` when available. `nodeIndex` refers to the original effects array or a compiler-generated position. GPU execution order can differ. A subrecipe’s step path can include its enclosing instance name.
 
 | Error code | What to check |
 | --- | --- |
@@ -175,7 +175,7 @@ Use `MavError.MavRecipeErrorCode` from `MavError.recipe` to choose a recovery pa
 
 ### Device, resource, filter, and GPU errors
 
-| `MavError` | Suggested action |
+| `PFError` | Suggested action |
 | --- | --- |
 | `deviceUnavailable`, `commandQueueCreationFailed`, `commandBufferCreationFailed` | Check the device, process resources, and initialization result. Stop submitting if initialization throws. |
 | `libraryLoadingFailed`, `functionNotFound`, `expectedKernel`, `expectedVertex`, `expectedFragment` | Check framework embedding, `default.metallib`, the supplied bundle, function names, and shader stages. |

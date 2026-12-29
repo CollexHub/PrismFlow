@@ -4,11 +4,11 @@ Use one rendering recipe for photos, decoded video frames, and live camera feeds
 
 ## Overview
 
-Each ``MavRenderer`` owns the pipelines, operation registry, and resource pools for one Metal device. Register LUTs, external textures, and custom filter types on every renderer that uses them. Keep submitted frames read-only until the GPU finishes.
+Each ``PFRenderer`` owns the pipelines, operation registry, and resource pools for one Metal device. Register LUTs, external textures, and custom filter types on every renderer that uses them. Keep submitted frames read-only until the GPU finishes.
 
 ```swift
-let renderer = try MavRenderer()
-let recipe = try MavRenderRecipe { source in
+let renderer = try PFRenderer()
+let recipe = try PFRenderRecipe { source in
     let base = source.llie().blc()
     return base.hlc().blend(base.gaussianBlur(radius: 10), opacity: 0.3)
 }
@@ -23,41 +23,41 @@ For continuous input, call `makeSession`, bind outputs, then call `prepare()`, `
 
 ### Building and saving recipes
 
-- ``MavRenderRecipe``
-- ``MavFilterStep``
-- ``MavRecipeBuilder``
-- ``MavRecipeValue``
-- ``MavRecipeInput``
-- ``MavRecipeOutput``
+- ``PFRenderRecipe``
+- ``PFFilterStep``
+- ``PFRecipeBuilder``
+- ``PFRecipeValue``
+- ``PFRecipeInput``
+- ``PFRecipeOutput``
 
 ### Offscreen rendering and diagnostics
 
-- ``MavRenderer``
-- ``MavImageFrame``
-- ``MavRenderOptions``
-- ``MavOutputRequest``
-- ``MavRenderPlanInfo``
-- ``MavFrameResult``
-- ``MavFrameTimings``
-- ``MavError``
+- ``PFRenderer``
+- ``PFImageFrame``
+- ``PFRenderOptions``
+- ``PFOutputRequest``
+- ``PFRenderPlanInfo``
+- ``PFFrameResult``
+- ``PFFrameTimings``
+- ``PFError``
 
 ### Continuous rendering
 
-- ``MavRenderSession``
-- ``MavFrameSyncOptions``
-- ``MavSessionEvent``
-- ``MavSubmissionStatus``
-- ``MavSessionDelivery``
-- ``MavDeliveryPolicy``
-- ``MavVideoFrameWriter``
-- ``MavPreviewView``
-- ``MavBLCHistory``
+- ``PFRenderSession``
+- ``PFFrameSyncOptions``
+- ``PFSessionEvent``
+- ``PFSubmissionStatus``
+- ``PFSessionDelivery``
+- ``PFDeliveryPolicy``
+- ``PFVideoFrameWriter``
+- ``PFPreviewView``
+- ``PFBLCHistory``
 
 ### Custom operations
 
-- ``MavCustomFilter``
-- ``MavCustomOperation``
-- ``MavOperationLayout``
-- ``MavComputePass``
-- ``MavResourceDescriptor``
-- ``MavHistoryRequirement``
+- ``PFCustomFilter``
+- ``PFCustomOperation``
+- ``PFOperationLayout``
+- ``PFComputePass``
+- ``PFResourceDescriptor``
+- ``PFHistoryRequirement``

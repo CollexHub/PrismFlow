@@ -65,5 +65,5 @@ An upright, same-size input skips identity geometry. Orientation correction adds
 ## Release criteria
 
 1. Compare the four offscreen entry points and direct preview with `usesLegacyPipeline` toggled. Keep device, frame, recipe and output specification identical between runs.
-2. Record pixel error, custom operation failures, memory, terminal cancellation events, dual-camera capture and video playback separately. Correlate frame numbers and inputs with `onEvent`. Use `MavFrameTimings` to separate preparation, queuing, encoding, GPU work and delivery. Preserve `nil` if GPU timing is unavailable.
+2. Record pixel error, custom operation failures, memory, terminal cancellation events, dual-camera capture and video playback separately. Correlate frame numbers and inputs with `onEvent`. Use `PFFrameTimings` to separate preparation, queuing, encoding, GPU work and delivery. Preserve `nil` if GPU timing is unavailable.
 3. Follow [D83–D85](render-recipe-implementation-schedule.md#r7-release) for 1080p30, 1080p60 and 4K30. Record measured throughput, latency, dropped frames, thermal state and visual differences on each target device. A successful build alone supplies none of these measurements.

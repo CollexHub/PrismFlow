@@ -3,7 +3,7 @@ import 'dart:convert';
 typedef Json = Map<String, Object?>;
 
 /// Serialize the recipe as UTF-8 JSON for the method channel. Keep textures and sessions on the native side.
-class MavArchive {
+class PFArchive {
   static const crop = [
     [0, 0],
     [1, 1],
@@ -108,11 +108,11 @@ void main(List<String> args) {
   final mode = args.isEmpty ? 'branch' : args.first;
   switch (mode) {
     case 'linear':
-      print(MavArchive.linear(0.25));
+      print(PFArchive.linear(0.25));
       break;
     case 'branch':
     case 'custom':
-      print(MavArchive.branch(addMaskOperation: mode == 'custom'));
+      print(PFArchive.branch(addMaskOperation: mode == 'custom'));
       break;
     default:
       throw ArgumentError('Expected linear, branch or custom');

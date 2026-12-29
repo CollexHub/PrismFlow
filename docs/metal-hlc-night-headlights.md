@@ -49,7 +49,7 @@ Y = max(0, 0.2126 R + 0.7152 G + 0.0722 B)
 ```
 
 ```metal
-static inline float mav_hlc_luminance(float3 rgb) {
+static inline float pf_hlc_luminance(float3 rgb) {
     constexpr float3 weights = float3(0.2126f, 0.7152f, 0.0722f);
     return max(dot(rgb, weights), 0.0f);
 }
@@ -78,7 +78,7 @@ Because the local threshold always satisfies `T ≥ B`, pixels with `Y ≤ B` ne
         return;
     }
     float3 rgb = source.rgb / source.a;
-    float y = mav_hlc_luminance(rgb);
+    float y = pf_hlc_luminance(rgb);
     if (y <= base) {
         output.write(source, gid);
         return;
@@ -141,7 +141,7 @@ Coverage also loses information. Uniform backgrounds of 0.05 and 0.60 both produ
 Each thread accumulates luminance, brightness membership and alpha in `sumY`, `sumBright` and `sumWeight`. Divide the first two by the third to obtain `localLuminance` and `coverage`.
 
 ```metal
-struct MavHLCLocal {
+struct PFHLCLocal {
     // Mean neighborhood luminance
     float localLuminance;
     // Local highlight coverage
@@ -150,7 +150,7 @@ struct MavHLCLocal {
 ```
 
 ```metal
-constant float2 mav_hlc_dirs[8] = {
+constant float2 pf_hlc_dirs[8] = {
     float2( 1.0f,       0.0f),
     float2( 0.707107f,  0.707107f),
     float2( 0.0f,       1.0f),
@@ -165,7 +165,7 @@ constant float2 mav_hlc_dirs[8] = {
 // Gather mean luminance and highlight coverage together.
 // The two statistics share the same samples.
 
-static inline MavHLCLocal mav_hlc_local_statistics(texture2d<float, access::sample> input,
+static inline PFHLCLocal pf_hlc_local_statistics(texture2d<float, access::sample> input,
                                             uint2 gid, float radius, float threshold) {
     constexpr sampler s(coord::normalized, address::clamp_to_edge, filter::linear);
     float2 size = float2(input.get_width(), input.get_height());
@@ -178,7 +178,7 @@ static inline MavHLCLocal mav_hlc_local_statistics(texture2d<float, access::samp
     for (uint ring = 0; ring < 2; ++ring) {
         float r = outer * (ring == 0 ? 0.5f : 1.0f);
         for (uint i = 0; i < 8; ++i) {
-            float2 pos = mav_hlc_dirs[i] * r + center;
+            float2 pos = pf_hlc_dirs[i] * r + center;
             if (any(pos < float2(0.5f)) ||
                 any(pos > size - float2(0.5f))) {
                 continue;
@@ -189,7 +189,7 @@ static inline MavHLCLocal mav_hlc_local_statistics(texture2d<float, access::samp
                 continue;
             }
             float3 rgb = p.rgb / p.a;
-            float y = saturate(mav_hlc_luminance(rgb));
+            float y = saturate(pf_hlc_luminance(rgb));
             float bright = smoothstep(threshold, brightEnd, y);
             sumY += y * p.a;
             sumBright += bright * p.a;
@@ -197,11 +197,11 @@ static inline MavHLCLocal mav_hlc_local_statistics(texture2d<float, access::samp
         }
     }
     if (sumWeight <= 0.00001f) {
-        return MavHLCLocal{1.0f, 1.0f};
+        return PFHLCLocal{1.0f, 1.0f};
     }
     float localLuminance = sumY / sumWeight;
     float coverage = sumBright / sumWeight;
-    return MavHLCLocal{localLuminance, coverage};
+    return PFHLCLocal{localLuminance, coverage};
 }
 ```
 
@@ -240,14 +240,14 @@ For the default `B = 0.65` and `δ = 0.20`, the two margins are equal at `L = 0.
 - At or above 0.80, the knee reaches or exceeds reference white. No SDR pixel can pass the test.
 
 ```metal
-static inline float mav_hlc_adaptive_threshold(float threshold, float localLuminance, float localContrast) {
+static inline float pf_hlc_adaptive_threshold(float threshold, float localLuminance, float localContrast) {
     return max(threshold, localLuminance + localContrast);
 }
 ```
 
 ```metal
-    MavHLCLocal stats = mav_hlc_local_statistics(input, gid, uniform.radius, base);
-    float t = mav_hlc_adaptive_threshold(base, stats.localLuminance, uniform.localContrast);
+    PFHLCLocal stats = pf_hlc_local_statistics(input, gid, uniform.radius, base);
+    float t = pf_hlc_adaptive_threshold(base, stats.localLuminance, uniform.localContrast);
     if (y <= t || t >= 1.0f) {
         output.write(source, gid);
         return;
@@ -270,7 +270,7 @@ s    = I · W(C)
 `I` is global intensity. The protection interval must satisfy `0 ≤ C₀ < C₁ ≤ 1`. A weight of 1 permits full strength and a weight of 0 fully protects the pixel.
 
 ```metal
-static inline float mav_hlc_area_weight(float coverage, float start, float end) {
+static inline float pf_hlc_area_weight(float coverage, float start, float end) {
     return 1.0f - smoothstep(start, end, coverage);
 }
 ```
@@ -312,7 +312,7 @@ f(Y, T, k) = T + h · φ(d/h)
 ```
 
 ```metal
-static inline float mav_hlc_compress(float y, float threshold, float compression) {
+static inline float pf_hlc_compress(float y, float threshold, float compression) {
     if (y <= threshold || threshold >= 1.0f || compression <= 0.0f) {
         return y;
     }
@@ -396,8 +396,8 @@ g = F(Y) / Y
 ```
 
 ```metal
-    float areaWeight = mav_hlc_area_weight(stats.coverage, uniform.coverageStart, uniform.coverageEnd);
-    float targetY = mav_hlc_compress(y, t, uniform.compression);
+    float areaWeight = pf_hlc_area_weight(stats.coverage, uniform.coverageStart, uniform.coverageEnd);
+    float targetY = pf_hlc_compress(y, t, uniform.compression);
     float strength = uniform.intensity * areaWeight;
     float gain = mix(1.0f, targetY / y, strength);
     float3 compressed = rgb * gain;
@@ -474,7 +474,7 @@ The last two terms can cancel or reverse the first. Inspect the threshold map `T
 
 At position `(1099, 2254)` in the left headlight, measured from the top left, the baseline luminance is 0.91192. A radius setting of 32 gives outer and inner radii of 88.89 and 44.44 pixels on this photo.
 
-The table follows `mav_hlc_dirs`. Samples are shown to four decimal places. The calculation uses unrounded values.
+The table follows `pf_hlc_dirs`. Samples are shown to four decimal places. The calculation uses unrounded values.
 
 | Ring | Right | Lower right | Down | Lower left | Left | Upper left | Up | Upper right |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -558,7 +558,7 @@ When tuning HLC, check **the available excess `d`, the permitted strength `s` an
 
 ## Shader and bindings
 
-See the [complete Metal implementation](../PrismFlow/Shaders/MavHLC.metal) and [Swift pass](../PrismFlow/Operations/MavHLCPass.swift). Bind separate equal-size textures at `texture(0)` for input and `texture(1)` for output so neighboring threads never sample overwritten pixels. Bind the seven 32-bit floating-point fields in structure order at `buffer(0)`.
+See the [complete Metal implementation](../PrismFlow/Shaders/PFHLC.metal) and [Swift pass](../PrismFlow/Operations/PFHLCPass.swift). Bind separate equal-size textures at `texture(0)` for input and `texture(1)` for output so neighboring threads never sample overwritten pixels. Bind the seven 32-bit floating-point fields in structure order at `buffer(0)`.
 
 | Uniform field | Symbol | Default |
 | --- | --- | ---: |

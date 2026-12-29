@@ -4,8 +4,8 @@
 
 | Requirement | API |
 | --- | --- |
-| One input image, one output of the same size, one compute dispatch | `MavCustomFilter` and `renderer.register` |
-| Multiple inputs, outputs, or compute stages, temporary images, or history | `MavCustomOperation` and `renderer.registerOperation` |
+| One input image, one output of the same size, one compute dispatch | `PFCustomFilter` and `renderer.register` |
+| Multiple inputs, outputs, or compute stages, temporary images, or history | `PFCustomOperation` and `renderer.registerOperation` |
 | Combine existing operations into a reusable look | [Subrecipes](recipes.md#reuse-a-subrecipe) |
 | Supply a static texture or 3D LUT | [Resource registration](recipes.md#luts-and-watermarks) |
 
@@ -41,8 +41,8 @@ import Foundation
 import Metal
 import PrismFlow
 
-final class HostMono: MavCustomFilter {
-    struct MavParameters: Codable, Sendable {
+final class HostMono: PFCustomFilter {
+    struct PFParameters: Codable, Sendable {
         let amount: Float
     }
 
@@ -52,14 +52,14 @@ final class HostMono: MavCustomFilter {
     init(device: MTLDevice) throws {
         let library = try device.makeDefaultLibrary(bundle: .main)
         guard let kernel = library.makeFunction(name: "host_mono") else {
-            throw MavError.functionNotFound("host_mono")
+            throw PFError.functionNotFound("host_mono")
         }
         pipeline = try device.makeComputePipelineState(function: kernel)
     }
 
-    func bind(_ parameters: MavParameters, to encoder: MTLComputeCommandEncoder) throws {
+    func bind(_ parameters: PFParameters, to encoder: MTLComputeCommandEncoder) throws {
         guard (0...1).contains(parameters.amount) else {
-            throw MavError.render("Monochrome strength must be between 0 and 1")
+            throw PFError.render("Monochrome strength must be between 0 and 1")
         }
         var amount = parameters.amount
         encoder.setBytes(&amount, length: MemoryLayout<Float>.stride, index: 0)
@@ -68,7 +68,7 @@ final class HostMono: MavCustomFilter {
 ```
 
 - `id` identifies the operation in an archive. It must be unique among filters and operations registered at version 1 on this renderer. Build the pipeline in `init(device:)` using the supplied device. The SDK checks which device owns the pipeline.
-- `MavParameters` must conform to `Codable` and `Sendable`. Each step decodes its own parameters. Filter instances may be shared, so keep mutable per-frame parameters out of instance properties.
+- `PFParameters` must conform to `Codable` and `Sendable`. Each step decodes its own parameters. Filter instances may be shared, so keep mutable per-frame parameters out of instance properties.
 - The SDK binds the input at `texture(0)` and the output at `texture(1)`. Use `bind` synchronously to set parameters and auxiliary resources for this invocation. Start extra textures at `texture(2)`. The SDK dispatches the work, ends the encoder, and submits the command buffer.
 - When passing a structure, compare Swift and Metal field layouts, vector alignment, and total byte counts. Incorrect vector, matrix, or padding layouts often show up as unexpected parameter values.
 
@@ -77,19 +77,19 @@ final class HostMono: MavCustomFilter {
 ```swift
 import PrismFlow
 
-func monoRenderer() throws -> MavRenderer {
-    let renderer = try MavRenderer()
+func monoRenderer() throws -> PFRenderer {
+    let renderer = try PFRenderer()
     try renderer.register(HostMono.self)
     return renderer
 }
 
-func monoRecipe(amount: Float) throws -> MavRenderRecipe {
-    let step = try MavFilterStep.custom(HostMono.self, parameters: .init(amount: amount))
-    return MavRenderRecipe(effects: [.exposure(ev: 0.1), step])
+func monoRecipe(amount: Float) throws -> PFRenderRecipe {
+    let step = try PFFilterStep.custom(HostMono.self, parameters: .init(amount: amount))
+    return PFRenderRecipe(effects: [.exposure(ev: 0.1), step])
 }
 
-func monoBranch() throws -> MavRenderRecipe {
-    try MavRenderRecipe { source in
+func monoBranch() throws -> PFRenderRecipe {
+    try PFRenderRecipe { source in
         let gray = try source.custom(HostMono.self, parameters: .init(amount: 1))
         return source.blend(gray, opacity: 0.6)
     }
@@ -107,18 +107,18 @@ import CoreGraphics
 import Metal
 import PrismFlow
 
-func renderHighlights(_ frame: MavImageFrame) async throws -> (CGImage, MTLTexture) {
-    let renderer = try MavRenderer()
+func renderHighlights(_ frame: PFImageFrame) async throws -> (CGImage, MTLTexture) {
+    let renderer = try PFRenderer()
     try renderer.registerOperation(HighlightMask.self)
     let recipe = try HighlightMask.recipe()
-    let outputs: [String: MavOutputRequest] = [
+    let outputs: [String: PFOutputRequest] = [
         "photo": .init(.image),
         "weights": .init(.analysis, outputID: "mask")
     ]
     let result = try await renderer.render(frame, recipe: recipe, outputs: outputs)
     guard case .image(let photo) = try result.output("photo"),
           case .texture(let weights) = try result.output("weights") else {
-        throw MavError.render("Unexpected image or mask output type")
+        throw PFError.render("Unexpected image or mask output type")
     }
     return (photo, weights)
 }
@@ -126,33 +126,33 @@ func renderHighlights(_ frame: MavImageFrame) async throws -> (CGImage, MTLTextu
 
 This one-shot helper creates a renderer for each call. For batches, register the operation at initialization and reuse the renderer. Requesting only `mask` skips the downstream composite. The operation itself still produces both declared results in one kernel.
 
-### Implement MavCustomOperation
+### Implement PFCustomOperation
 
 | Member | When the SDK uses it | Implementation |
 | --- | --- | --- |
 | `Parameters` | Step creation and active operation preparation | Store enough information to reconstruct the parameters in a `Codable`, `Sendable` value type. |
 | `id`, `version` | Registration, restoration, and lookup | The pair must match. The version defaults to 1 and must be a positive integer. You can register incompatible versions side by side. |
-| `inputs`, `outputs` | Port validation | Map port names to `MavRecipeValueType` values. The upstream type must match, even when two types occupy the same number of bytes. |
+| `inputs`, `outputs` | Port validation | Map port names to `PFRecipeValueType` values. The upstream type must match, even when two types occupy the same number of bytes. |
 | `init(device:)` | Registration on each renderer | Create compute pipelines for the supplied device. Keep objects without a system `Sendable` conformance read-only and safe for concurrent access. |
-| `layout(inputs:parameters:)` | Inferring working dimensions and formats | Derive `MavOperationLayout(outputs:temporaries:history:)` from the input descriptors. Specify all outputs, temporary resources, and history requirements. |
-| `passes(parameters:)` | Operation preparation | Return `MavComputePass` values in execution order with names unique within this operation. Use `.texture` to derive the dispatch grid from a texture at runtime. |
+| `layout(inputs:parameters:)` | Inferring working dimensions and formats | Derive `PFOperationLayout(outputs:temporaries:history:)` from the input descriptors. Specify all outputs, temporary resources, and history requirements. |
+| `passes(parameters:)` | Operation preparation | Return `PFComputePass` values in execution order with names unique within this operation. Use `.texture` to derive the dispatch grid from a texture at runtime. |
 
-Keep ports, layout, and dispatch structure stable for the same parameters and inputs. The compiler can reuse cached plans, so avoid changing the resource structure through mutable external state. `MavFilterStep.operation(_:parameters:id:inputs:)` stores the operation version and parameters. Its `id` names a single instance. The implementation’s static `id` identifies its type. The example bindings are equivalent to the code below.
+Keep ports, layout, and dispatch structure stable for the same parameters and inputs. The compiler can reuse cached plans, so avoid changing the resource structure through mutable external state. `PFFilterStep.operation(_:parameters:id:inputs:)` stores the operation version and parameters. Its `id` names a single instance. The implementation’s static `id` identifies its type. The example bindings are equivalent to the code below.
 
 ```swift
 import PrismFlow
 
-func highlightRecipe(threshold: Float) throws -> MavRenderRecipe {
-    let highlight = try MavFilterStep.operation(
+func highlightRecipe(threshold: Float) throws -> PFRenderRecipe {
+    let highlight = try PFFilterStep.operation(
         HighlightMask.self, parameters: .init(threshold: threshold),
         id: "meter", inputs: ["input": .source]
     )
-    let composite = MavFilterStep.composite().identified("finish", inputs: [
+    let composite = PFFilterStep.composite().identified("finish", inputs: [
         "background": .source,
         "foreground": .image(stepID: "meter"),
         "mask": .mask(stepID: "meter")
     ])
-    return MavRenderRecipe(
+    return PFRenderRecipe(
         effects: [highlight, composite],
         primaryResult: .image(stepID: "finish"),
         outputs: ["mask": .value(.mask(stepID: "meter"))]
@@ -164,21 +164,21 @@ func highlightRecipe(threshold: Float) throws -> MavRenderRecipe {
 
 | Type | Configuration |
 | --- | --- |
-| `MavResourceDescriptor` | Choose `.texture` or `.buffer`. `estimatedBytes` gives the theoretical size and `valueType` the compatible port type. Internal `.data` and raw video planes cannot directly serve as image ports. |
-| `MavTextureDescriptor` | Set positive integer `width` and `height`. Defaults are `.rgba16Float`, `[.shaderRead, .shaderWrite]`, `.private`, and linear premultiplied `.image`. Include every required read, write, and render target use in `usage`. |
-| `MavTextureDescriptor.Content` | Choose `.image(transfer:alpha:)`, `.mask`, `.luminance`, `.lumaPlane`, `.chromaPlane`, or `.data`. Use R8Unorm or RGBA16Float for masks, R16Float or R32Float for luminance, and the format required by the algorithm for internal data. |
-| `MavBufferDescriptor` | Set a positive byte `length`. `alignment` defaults to 1 and must be a power of two. `alignedLength` rounds the size up to the required alignment. Use the default `.private` for temporary GPU data and usually `.shared` for CPU-readable statistics. |
-| `MavComputePass.Resource` | Use `.input("port")`, `.output("port")`, `.temporary("name")`, `.previous("history")`, or `.current("history")`. Declare temporary and history names in the corresponding layout dictionaries. |
-| `MavComputePass.Binding` | Match `index` to the Metal signature. Custom bindings support indices 0…30. Set `MavResourceAccess` to `.read`, `.write`, or `.readWrite` on one binding. `offset` is in bytes and must be zero for textures. |
-| `MavComputePass.Grid` | Use `.texture(.output("output"))` to take the destination dimensions or `.explicit` to supply a `MavDispatchDescriptor`. |
-| `MavDispatchDescriptor` | Use `.image2D(width:height:)` for per-pixel work, `.threadgroups1D(groups:threadsPerGroup:)` for complete one-dimensional threadgroups, or `.singleThread` for one thread. During reductions, trailing threads must still participate in group synchronization. |
-| `MavComputePass(name:pipeline:grid:bindings:constants:)` | `constants` maps buffer indices to blocks of `Data`, each 1…4096 bytes. Keep these indices separate from other buffers in the pass. Textures and buffers have independent index spaces. |
+| `PFResourceDescriptor` | Choose `.texture` or `.buffer`. `estimatedBytes` gives the theoretical size and `valueType` the compatible port type. Internal `.data` and raw video planes cannot directly serve as image ports. |
+| `PFTextureDescriptor` | Set positive integer `width` and `height`. Defaults are `.rgba16Float`, `[.shaderRead, .shaderWrite]`, `.private`, and linear premultiplied `.image`. Include every required read, write, and render target use in `usage`. |
+| `PFTextureDescriptor.Content` | Choose `.image(transfer:alpha:)`, `.mask`, `.luminance`, `.lumaPlane`, `.chromaPlane`, or `.data`. Use R8Unorm or RGBA16Float for masks, R16Float or R32Float for luminance, and the format required by the algorithm for internal data. |
+| `PFBufferDescriptor` | Set a positive byte `length`. `alignment` defaults to 1 and must be a power of two. `alignedLength` rounds the size up to the required alignment. Use the default `.private` for temporary GPU data and usually `.shared` for CPU-readable statistics. |
+| `PFComputePass.Resource` | Use `.input("port")`, `.output("port")`, `.temporary("name")`, `.previous("history")`, or `.current("history")`. Declare temporary and history names in the corresponding layout dictionaries. |
+| `PFComputePass.Binding` | Match `index` to the Metal signature. Custom bindings support indices 0…30. Set `PFResourceAccess` to `.read`, `.write`, or `.readWrite` on one binding. `offset` is in bytes and must be zero for textures. |
+| `PFComputePass.Grid` | Use `.texture(.output("output"))` to take the destination dimensions or `.explicit` to supply a `PFDispatchDescriptor`. |
+| `PFDispatchDescriptor` | Use `.image2D(width:height:)` for per-pixel work, `.threadgroups1D(groups:threadsPerGroup:)` for complete one-dimensional threadgroups, or `.singleThread` for one thread. During reductions, trailing threads must still participate in group synchronization. |
+| `PFComputePass(name:pipeline:grid:bindings:constants:)` | `constants` maps buffer indices to blocks of `Data`, each 1…4096 bytes. Keep these indices separate from other buffers in the pass. Textures and buffers have independent index spaces. |
 
-Write temporary resources before reading them. Never force an in-place overwrite by supplying separate read and write bindings for the same resource. Initialize counters in an earlier compute pass before accumulating statistics. Pooled buffers can contain old data. See [BLC](../../PrismFlow/Operations/MavBLCPass.swift) and [DCP](../../PrismFlow/Operations/MavDCPPass.swift) for multistage examples. Custom operations declare compute dispatches and the SDK manages the encoders.
+Write temporary resources before reading them. Never force an in-place overwrite by supplying separate read and write bindings for the same resource. Initialize counters in an earlier compute pass before accumulating statistics. Pooled buffers can contain old data. See [BLC](../../PrismFlow/Operations/PFBLCPass.swift) and [DCP](../../PrismFlow/Operations/PFDCPPass.swift) for multistage examples. Custom operations declare compute dispatches and the SDK manages the encoders.
 
 ### History and analysis results
 
-`MavHistoryRequirement(descriptor:policy:maximumInterval:)` describes the previous and current generations of a state shared across frames. `.latestCompleted` uses the latest completed state when encoding starts. `.previousFrame` waits for the preceding frame. Set `maximumInterval` to a positive number of seconds or `nil` for no additional interval limit. Read only from `.previous` and write to `.current`. The kernel must handle zero-initialized history on the first frame. Use separate sessions for different video sources and call `resetStream()` before seeking.
+`PFHistoryRequirement(descriptor:policy:maximumInterval:)` describes the previous and current generations of a state shared across frames. `.latestCompleted` uses the latest completed state when encoding starts. `.previousFrame` waits for the preceding frame. Set `maximumInterval` to a positive number of seconds or `nil` for no additional interval limit. Read only from `.previous` and write to `.current`. The kernel must handle zero-initialized history on the first frame. Use separate sessions for different video sources and call `resetStream()` before seeking.
 
 Both `.buffer` and `.analysis` ports can use buffer descriptors. This example assumes a custom statistics operation exports `"stats"` as a shared buffer with a `Float` at offset zero. Substitute your own port and data layout. The earlier mask example produces a texture, so this buffer reader cannot consume it.
 
@@ -186,12 +186,12 @@ Both `.buffer` and `.analysis` ports can use buffer descriptors. This example as
 import Metal
 import PrismFlow
 
-func observeStatistics(_ session: MavRenderSession) throws {
+func observeStatistics(_ session: PFRenderSession) throws {
     try session.bindAnalysis("meter", outputID: "stats") { item in
         guard case .buffer(let data) = item.value,
               data.storageMode == .shared,
               data.length >= MemoryLayout<Float>.size else {
-            throw MavError.render("Expected a CPU-readable Float statistic")
+            throw PFError.render("Expected a CPU-readable Float statistic")
         }
         let value = data.contents().load(as: Float.self)
         print(item.frameID, value, item.outputToSource)
@@ -221,7 +221,7 @@ class PhotoChannel {
     }
     final result = await _channel.invokeMethod<Uint8List>('renderPNG', {
       'photo': encodedPhoto,
-      'recipe': MavArchive.branch(),
+      'recipe': PFArchive.branch(),
     });
     if (result == null) throw StateError('Empty PNG');
     return result;
@@ -244,10 +244,10 @@ import PrismFlow
 @MainActor
 final class PhotoBridge {
     private let channel: FlutterMethodChannel
-    private let renderer: MavRenderer
+    private let renderer: PFRenderer
 
     init(messenger: FlutterBinaryMessenger) throws {
-        renderer = try MavRenderer()
+        renderer = try PFRenderer()
         channel = FlutterMethodChannel(name: "example.prismflow/photo", binaryMessenger: messenger)
         channel.setMethodCallHandler { [weak self] call, reply in
             guard let self else {
@@ -255,7 +255,7 @@ final class PhotoBridge {
                 return
             }
             if call.method == "schemaVersion" {
-                reply(MavRenderRecipe.currentSchemaVersion)
+                reply(PFRenderRecipe.currentSchemaVersion)
                 return
             }
             guard call.method == "renderPNG" else {
@@ -282,15 +282,15 @@ final class PhotoBridge {
     }
 
     @concurrent
-    private static func process(_ data: Data, json: String, renderer: MavRenderer) async throws -> Data {
-        let recipe = try JSONDecoder().decode(MavRenderRecipe.self, from: Data(json.utf8))
+    private static func process(_ data: Data, json: String, renderer: PFRenderer) async throws -> Data {
+        let recipe = try JSONDecoder().decode(PFRenderRecipe.self, from: Data(json.utf8))
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
-            throw MavError.render("Could not decode the image")
+            throw PFError.render("Could not decode the image")
         }
         let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
         let raw = (props?[kCGImagePropertyOrientation] as? NSNumber)?.uint32Value ?? 1
-        let input = MavImageFrame(cgImage: image, orientation: .init(rawValue: raw) ?? .up)
+        let input = PFImageFrame(cgImage: image, orientation: .init(rawValue: raw) ?? .up)
         let result = try await renderer.renderImage(input, recipe: recipe)
         return try PhotoExport.png(result)
     }
@@ -306,7 +306,7 @@ Where the active `FlutterViewController` is available, create `let bridge = try 
 
 ### Recipe archives and video
 
-- `MavArchive.linear(0.25)` creates a legacy exposure recipe. `MavArchive.branch()` creates a version 2 recipe with explicit dependencies. `MavArchive.read` extracts document fields. Native code still needs to validate references and resources.
+- `PFArchive.linear(0.25)` creates a legacy exposure recipe. `PFArchive.branch()` creates a version 2 recipe with explicit dependencies. `PFArchive.read` extracts document fields. Native code still needs to validate references and resources.
 - `branch(addMaskOperation: true)` also sends custom operation parameters. First add `HighlightMask.swift` to Runner and call `try renderer.registerOperation(HighlightMask.self)` after initializing the renderer in `PhotoBridge`. Encode custom parameters as JSON, then UTF-8, then Base64. Keep types and versions consistent across platforms. Exclude memory addresses, pixels, textures, and callbacks from recipes.
 - A video plugin can create a native session and use `bindOutput` to receive video frames. Under a lock, replace the strong reference to the latest pixel buffer. Then call `textureFrameAvailable` on the platform thread. In `FlutterTexture.copyPixelBuffer()`, return an independently retained reference to the engine. Dart keeps only the texture ID and displays it with `Texture(textureId: id)`.
 - On shutdown, remove the session output and wait for it to drain. Then unregister the texture and release native caches and channels. Use a separate writer for recording so the Flutter refresh rate does not control recording speed. The repository provides integration examples only. A complete installable Flutter video plugin is outside its scope.

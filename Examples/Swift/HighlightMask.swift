@@ -3,11 +3,11 @@ import Metal
 import PrismFlow
 
 /// The host supplies a pipeline. One dispatch produces a highlight mask and darkened image for the next composite step.
-struct HighlightMask: MavCustomOperation, @unchecked Sendable {
+struct HighlightMask: PFCustomOperation, @unchecked Sendable {
     struct Parameters: Codable, Sendable { let threshold: Float }
     static let id = "example.highlightMask"
-    static let inputs: [String: MavRecipeValueType] = ["input": .image]
-    static let outputs: [String: MavRecipeValueType] = ["output": .image, "mask": .mask]
+    static let inputs: [String: PFRecipeValueType] = ["input": .image]
+    static let outputs: [String: PFRecipeValueType] = ["output": .image, "mask": .mask]
     private let state: MTLComputePipelineState
 
     init(device: MTLDevice) throws {
@@ -26,19 +26,19 @@ struct HighlightMask: MavCustomOperation, @unchecked Sendable {
         }
         """
         let library = try device.makeLibrary(source: code, options: nil)
-        guard let kernel = library.makeFunction(name: "highlight") else { throw MavError.functionNotFound("highlight") }
+        guard let kernel = library.makeFunction(name: "highlight") else { throw PFError.functionNotFound("highlight") }
         state = try device.makeComputePipelineState(function: kernel)
     }
 
-    func layout(inputs: [String: MavResourceDescriptor], parameters: Parameters) throws -> MavOperationLayout {
-        guard case .texture(let image) = inputs["input"] else { throw MavError.render("A working image is required.") }
-        let result = try MavTextureDescriptor(width: image.width, height: image.height)
-        let mask = try MavTextureDescriptor(width: image.width, height: image.height, pixelFormat: .r8Unorm, content: .mask)
+    func layout(inputs: [String: PFResourceDescriptor], parameters: Parameters) throws -> PFOperationLayout {
+        guard case .texture(let image) = inputs["input"] else { throw PFError.render("A working image is required.") }
+        let result = try PFTextureDescriptor(width: image.width, height: image.height)
+        let mask = try PFTextureDescriptor(width: image.width, height: image.height, pixelFormat: .r8Unorm, content: .mask)
         return .init(outputs: ["output": .texture(result), "mask": .texture(mask)])
     }
 
-    func passes(parameters: Parameters) throws -> [MavComputePass] {
-        guard (0..<1).contains(parameters.threshold) else { throw MavError.render("Highlight threshold must be in [0, 1).") }
+    func passes(parameters: Parameters) throws -> [PFComputePass] {
+        guard (0..<1).contains(parameters.threshold) else { throw PFError.render("Highlight threshold must be in [0, 1).") }
         let data = withUnsafeBytes(of: parameters.threshold) { Data($0) }
         return [.init(name: "highlight", pipeline: state, grid: .texture(.input("input")), bindings: [
             .init(.input("input"), index: 0, access: .read),
@@ -47,13 +47,13 @@ struct HighlightMask: MavCustomOperation, @unchecked Sendable {
         ], constants: [0: data])]
     }
 
-    static func recipe() throws -> MavRenderRecipe {
-        let operation = try MavFilterStep.operation(Self.self, parameters: .init(threshold: 0.7),
+    static func recipe() throws -> PFRenderRecipe {
+        let operation = try PFFilterStep.operation(Self.self, parameters: .init(threshold: 0.7),
                                                     id: "highlights", inputs: ["input": .source])
-        let mix = MavFilterStep.composite().identified("mix", inputs: [
+        let mix = PFFilterStep.composite().identified("mix", inputs: [
             "background": .source, "foreground": .image(stepID: "highlights"), "mask": .mask(stepID: "highlights")
         ])
-        return MavRenderRecipe(effects: [operation, mix], primaryResult: .image(stepID: "mix"),
+        return PFRenderRecipe(effects: [operation, mix], primaryResult: .image(stepID: "mix"),
                                outputs: ["mask": .value(.mask(stepID: "highlights"))])
     }
 }

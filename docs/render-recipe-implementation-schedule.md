@@ -2,7 +2,7 @@
 
 **Status.** The recipe executor reached the release candidate stage. The original execution loop and `lastEffects` remain available for comparison. Removing them at D78 depends on verified equivalence. The [release candidate report](render-recipe-release-candidate.md) distinguishes implementation and build evidence from outstanding pixel checks, runtime tests, and hardware measurements. See the [migration guide](render-recipe-migration.md) for integration.
 
-This document preserves the original effort estimates and acceptance criteria. Week, day, and task IDs are planning references. They do not certify that a test ran. The [declarative recipe design](../README.md#declarative-recipes) keeps `MavRenderRecipe.effects` as the single editable list of operations and derives dependencies from input references. The [explicit graph proposal](render-graph-architecture.md) explores a separate interface.
+This document preserves the original effort estimates and acceptance criteria. Week, day, and task IDs are planning references. They do not certify that a test ran. The [declarative recipe design](../README.md#declarative-recipes) keeps `PFRenderRecipe.effects` as the single editable list of operations and derives dependencies from input references. The [explicit graph proposal](render-graph-architecture.md) explores a separate interface.
 
 ## Milestones and dependencies
 
@@ -26,7 +26,7 @@ See also [implementation milestones](../README.md#implementation-milestones-and-
 
 ## R0 Baseline
 
-**W01 · T01–T03.** Start with the [renderer](../PrismFlow/API/MavRenderer.swift), [pipeline](../PrismFlow/Pipeline/MavRenderPipeline.swift), and [Xcode project](../PrismFlow.xcodeproj/project.pbxproj). The test target and fixtures below are planned deliverables. Arrange physical devices, independent host access, and dual input early.
+**W01 · T01–T03.** Start with the [renderer](../PrismFlow/API/PFRenderer.swift), [pipeline](../PrismFlow/Pipeline/PFRenderPipeline.swift), and [Xcode project](../PrismFlow.xcodeproj/project.pbxproj). The test target and fixtures below are planned deliverables. Arrange physical devices, independent host access, and dual input early.
 
 - **D01.** Set up `PrismFlowTests`, a shared scheme, and fixtures. Separate CPU tests from Metal tests. Record the Xcode, Metal toolchain, SDK, signing environment, device list, repeatable command, and report.
 - **D02.** Archive empty chains, repeated exposure, disabled steps, independent custom parameters, LUT, crop, layers, and masks. Read both `isEnabled` and `isEnable`. Verify legacy output writes `isEnable`.
@@ -40,15 +40,15 @@ See also [implementation milestones](../README.md#implementation-milestones-and-
 
 ### W02 · Values, inputs, and step identity
 
-**D06–D10 · T04–T07.** Define typed [result references](../PrismFlow/API/MavRecipeValue.swift), [input sources](../PrismFlow/API/MavRecipeInput.swift), and [named outputs](../PrismFlow/API/MavRecipeOutput.swift). A result identifies an instance, port, and value type. Distinguish images, masks, luminance, buffers, and analysis. Inputs may reference the main canvas, previous step, named input, specific result, or static resource. Bind `background`, `foreground`, and `mask` by name.
+**D06–D10 · T04–T07.** Define typed [result references](../PrismFlow/API/PFRecipeValue.swift), [input sources](../PrismFlow/API/PFRecipeInput.swift), and [named outputs](../PrismFlow/API/PFRecipeOutput.swift). A result identifies an instance, port, and value type. Distinguish images, masks, luminance, buffers, and analysis. Inputs may reference the main canvas, previous step, named input, specific result, or static resource. Bind `background`, `foreground`, and `mask` by name.
 
-Preserve [MavFilterStep](../PrismFlow/API/MavFilterStep.swift) initializers, factories, `isEnable`, and custom data. Optional IDs, bindings, and operation versions must preserve legacy equality. Avoid random IDs on legacy steps. In [MavRenderRecipe](../PrismFlow/API/MavRenderRecipe.swift), `source` means the canvas after geometry. Apply layers in order to the primary result. Named outputs can select intermediate or final results.
+Preserve [PFFilterStep](../PrismFlow/API/PFFilterStep.swift) initializers, factories, `isEnable`, and custom data. Optional IDs, bindings, and operation versions must preserve legacy equality. Avoid random IDs on legacy steps. In [PFRenderRecipe](../PrismFlow/API/PFRenderRecipe.swift), `source` means the canvas after geometry. Apply layers in order to the primary result. Named outputs can select intermediate or final results.
 
 Check empty chains, append, replacement, `swapAt`, explicit references across moves, disabled passthrough, background fallback, deletion of referenced steps, and multiple outputs without a default. After editing `effects` directly, call `validateReferences()`. The safe editors `removeEffect(id:)`, `setInput(_:for:port:)`, and `setEnabled(_:for:)` preserve the original recipe on validation failure.
 
 ### W03 · Builder, subrecipes, and archives
 
-**D11–D15 · T08–T10.** Exercise [MavRecipeBuilder](../PrismFlow/API/MavRecipeBuilder.swift) through `source`, `input(_:)`, `apply(_:to:)`, `output(_:id:)`, and `build()`. Persist generated IDs and reject references from another builder. Build a diamond with chained image references and closures. Both branches must share one upstream result, and the finished recipe retains serializable values only.
+**D11–D15 · T08–T10.** Exercise [PFRecipeBuilder](../PrismFlow/API/PFRecipeBuilder.swift) through `source`, `input(_:)`, `apply(_:to:)`, `output(_:id:)`, and `build()`. Persist generated IDs and reject references from another builder. Build a diamond with chained image references and closures. Both branches must share one upstream result, and the finished recipe retains serializable values only.
 
 Test subrecipe input mapping, parameter overrides, returned values, instance isolation, and recursion. Compare dependency tables before and after expansion. Round-trip unversioned legacy archives and versioned `schemaVersion` archives through Swift → Dart → Swift. Verify custom data bytes, reject unknown versions and operations, and preserve error type, array index, instance path, and port. An older executor must reject explicit branches it cannot represent.
 
@@ -76,11 +76,11 @@ Apply legal bypasses and trace requested outputs and state writes upstream. A re
 
 **D26–D30 · T18–T21.** Measure first writes, final reads, and holders, including outputs, readback, and history. Assign compatible physical slots by format, dimensions, usage, and access ordering. Reject undeclared in-place aliasing. Compare pixels and peak memory with reuse on and off. The reference chain uses two primary working textures and the diamond uses three.
 
-Use [texture leases](../PrismFlow/Runtime/MavTexturePool.swift) and buffer pools keyed by device, capacity, alignment, and storage. Exercise precommit exits, GPU errors, normal completion, and delayed consumers. Clear statistics even when reusing nonzero buffers. Keep history separate from scratch storage. Bind frame ID, plan, inputs, parameters, LUTs, textures, and buffers in the frame context. Retain Core Video mappings through completion and compare two frames with different snapshots.
+Use [texture leases](../PrismFlow/Runtime/PFTexturePool.swift) and buffer pools keyed by device, capacity, alignment, and storage. Exercise precommit exits, GPU errors, normal completion, and delayed consumers. Clear statistics even when reusing nonzero buffers. Keep history separate from scratch storage. Bind frame ID, plan, inputs, parameters, LUTs, textures, and buffers in the frame context. Retain Core Video mappings through completion and compare two frames with different snapshots.
 
 ### W07 · Encoding and budgets
 
-**D31–D35 · T22–T23.** Preserve device and library boundaries in [MavMetalContext](../PrismFlow/Runtime/MavMetalContext.swift) and [MavPipelineStateCache](../PrismFlow/Runtime/MavPipelineStateCache.swift). Exercise [MavRenderJob](../PrismFlow/Pipeline/MavRenderJob.swift) with indexed textures, buffers, constants, DCP dual outputs, full-group reductions, single threads, blit fill and copy, and presentation. Validate hardware limits and 255/256/257-element reductions against CPU results. Tail lanes must reach every barrier.
+**D31–D35 · T22–T23.** Preserve device and library boundaries in [PFMetalContext](../PrismFlow/Runtime/PFMetalContext.swift) and [PFPipelineStateCache](../PrismFlow/Runtime/PFPipelineStateCache.swift). Exercise [PFRenderJob](../PrismFlow/Pipeline/PFRenderJob.swift) with indexed textures, buffers, constants, DCP dual outputs, full-group reductions, single threads, blit fill and copy, and presentation. Validate hardware limits and 255/256/257-element reductions against CPU results. Tail lanes must reach every barrier.
 
 Trace submissions, multi-result completion, and GPU failures. Account separately for working slots, overlapping jobs, history, and undelivered output. Preserve orientation and crop sampling density on large uploads. Reject exact-size exports over budget with a breakdown. Inject allocation, binding, precommit cancellation, and GPU failures. Verify admission counters, leases, and budgets return to baseline.
 
@@ -116,14 +116,14 @@ This table counts only equal-sized primary textures. BLC guides, illumination, s
 
 **D41–D45 · T32–T35.** Verify registry lookup by type and version, device validation, duplicate registration, decoding outside locks, original `nodeIndex` values, and same-name kernels from different libraries. Test two instances of the 14-control grading filter. Inject unknown IDs, parameter failures, and binding errors.
 
-Use [MavCustomOperation](../PrismFlow/API/MavCustomOperation.swift) and `registerOperation` for a host operation that produces an image and a mask for downstream compositing. Keep internal compiler state and command-buffer submission inside PrismFlow. Locate invalid bindings and resource failures at the external step. Isolate history by session, stream, instance path, and generation. Check `blcHistory`, frame timing, seeks, switches, stale completions, and consistent reads within a frame.
+Use [PFCustomOperation](../PrismFlow/API/PFCustomOperation.swift) and `registerOperation` for a host operation that produces an image and a mask for downstream compositing. Keep internal compiler state and command-buffer submission inside PrismFlow. Locate invalid bindings and resource failures at the external step. Isolate history by session, stream, instance path, and generation. Check `blcHistory`, frame timing, seeks, switches, stale completions, and consistent reads within a frame.
 
 ### W10 · Multi-stage BLC and DCP
 
 **D46–D50 · T36–T37.**
 
-- [BLC](../PrismFlow/Operations/MavBLCPass.swift) uses meter, resolve, light, and apply. Track the quarter-width and quarter-height RG16F guide with dimensions rounded up, R16F illumination, partial statistics, exposure state, and original input. Test 1020 × 4, 1024 × 4, and 1028 × 4 images for 255, 256, and 257 reduced elements. Cover zero strength or maximum exposure, invalid or decreasing time, gaps over one second, and parameter or canvas changes. Publish history only after successful, uncancelled frames with increasing timestamps.
-- [DCP](../PrismFlow/Operations/MavDCPPass.swift) clears statistics and runs two dark-channel passes with independent `config.z` snapshots. Check threshold and atmospheric light estimation, transmission, statistics, coefficient solving, averaging, and recovery. Verify that `statsx` writes `texture(1)` and `texture(3)`. Track two R32F textures, two RGBA32F textures, and an 8,224-byte buffer. Expect one clear blit and 11 algorithm compute dispatches. Compare default and Gentle settings, transparency, odd dimensions, and repeated instances. Verify bypass at zero strength, zero omega, or `tMin` of 1.
+- [BLC](../PrismFlow/Operations/PFBLCPass.swift) uses meter, resolve, light, and apply. Track the quarter-width and quarter-height RG16F guide with dimensions rounded up, R16F illumination, partial statistics, exposure state, and original input. Test 1020 × 4, 1024 × 4, and 1028 × 4 images for 255, 256, and 257 reduced elements. Cover zero strength or maximum exposure, invalid or decreasing time, gaps over one second, and parameter or canvas changes. Publish history only after successful, uncancelled frames with increasing timestamps.
+- [DCP](../PrismFlow/Operations/PFDCPPass.swift) clears statistics and runs two dark-channel passes with independent `config.z` snapshots. Check threshold and atmospheric light estimation, transmission, statistics, coefficient solving, averaging, and recovery. Verify that `statsx` writes `texture(1)` and `texture(3)`. Track two R32F textures, two RGBA32F textures, and an 8,224-byte buffer. Expect one clear blit and 11 algorithm compute dispatches. Compare default and Gentle settings, transparency, odd dimensions, and repeated instances. Verify bypass at zero strength, zero omega, or `tMin` of 1.
 
 **M4 passes** when migrated operations and custom filters match the R0 tolerances, BLC streams remain independent, and DCP never reads stale statistics.
 
@@ -133,7 +133,7 @@ Use [MavCustomOperation](../PrismFlow/API/MavCustomOperation.swift) and `registe
 
 **D51–D55 · T38–T41.** Bound the cache and key it by device, library, operation version, dependencies, layout parameters, input specifications, and active targets. Record hits and rebuild reasons. Changing EV should update a snapshot only.
 
-The [render pipeline](../PrismFlow/Pipeline/MavRenderPipeline.swift) selects active dependencies and outputs, obtains the plan, then freezes parameters and resources before admission. A missing inactive LUT must leave a snapshot usable. Report missing active resources. In-flight frames retain their original versions. A failed one-shot compile returns an error. An ongoing session should report a failed update and retain its last valid plan.
+The [render pipeline](../PrismFlow/Pipeline/PFRenderPipeline.swift) selects active dependencies and outputs, obtains the plan, then freezes parameters and resources before admission. A missing inactive LUT must leave a snapshot usable. Report missing active resources. In-flight frames retain their original versions. A failed one-shot compile returns an error. An ongoing session should report a failed update and retain its last valid plan.
 
 Exercise the four offscreen methods, preparation, named inputs, output selection, independent result ownership, missing defaults, and timestamps. Test the two-frame per-renderer in-flight limit separately from configurable offscreen admission. Cancel queued, encoding, and submitted work and verify exactly one terminal notification and capacity release per submission.
 
@@ -149,7 +149,7 @@ Run the [branch example](../README.md#build-a-recipe) against independently gene
 
 ### W13 · Session state, clocks, and dispatch
 
-**D61–D65 · T48–T50.** Exercise [MavRenderSession](../PrismFlow/API/MavRenderSession.swift) from `MavRenderer.makeSession` through binding, preparation, start, submission, recipe updates, captures, draining, failure, and cancellation. Check acceptance, drops, rejection, submission before start, repeated stop, and replacement while running. Compare `flush`, `finishOutput`, `finish`, and `cancel` on accepted frames.
+**D61–D65 · T48–T50.** Exercise [PFRenderSession](../PrismFlow/API/PFRenderSession.swift) from `PFRenderer.makeSession` through binding, preparation, start, submission, recipe updates, captures, draining, failure, and cancellation. Check acceptance, drops, rejection, submission before start, repeated stop, and replacement while running. Compare `flush`, `finishOutput`, `finish`, and `cancel` on accepted frames.
 
 Join branches from one source by frame identity. Match independent sources to the primary clock. Log frame IDs, PTS, differences, and selection reasons. For offline work the host can submit complete groups. Use a fixed clock to test tolerance, age, deadlines, missing and reordered frames, duplicate or decreasing timestamps, and loss of a secondary stream. Bound queues and reuse static snapshots. Dispatch by output ID with separate ownership and capacity. Preview takes the latest frame, recording stays ordered, streaming has its own rate limit, and capture is on demand.
 
@@ -157,13 +157,13 @@ Join branches from one source by frame identity. Match independent sources to th
 
 **D66–D70 · T50–T53.** Inject slow and failing consumers. Report full recording queues and include source time and coordinate transforms with analysis. Check single-output failures, independent drains, and cancellation for exactly one terminal outcome.
 
-- Alternate 4K and 1080p [pixel buffers](../PrismFlow/IO/MavCVPixelBufferAdapter.swift). Check pool limits, idle eviction, color attachment reset, retained `CVMetalTexture` mappings, and delayed release. Never overwrite held frames.
-- Request [CGImage readback](../PrismFlow/IO/MavCGImageAdapter.swift) only for active snapshots. Check GPU status and retain staging resources through image construction. A snapshot construction failure should leave video delivery intact.
-- Use the [preview driver](../PrismFlow/Preview/MavMetalPreviewDriver.swift) to present completed frames directly. Acquire drawables on the main thread, retain results through display completion, and skip only presentation when no drawable is available. Count filter executions to rule out a second pass.
+- Alternate 4K and 1080p [pixel buffers](../PrismFlow/IO/PFCVPixelBufferAdapter.swift). Check pool limits, idle eviction, color attachment reset, retained `CVMetalTexture` mappings, and delayed release. Never overwrite held frames.
+- Request [CGImage readback](../PrismFlow/IO/PFCGImageAdapter.swift) only for active snapshots. Check GPU status and retain staging resources through image construction. A snapshot construction failure should leave video delivery intact.
+- Use the [preview driver](../PrismFlow/Preview/PFMetalPreviewDriver.swift) to present completed frames directly. Acquire drawables on the main thread, retain results through display completion, and skip only presentation when no drawable is available. Count filter executions to rule out a second pass.
 
 ### W15 · Device integration and stability
 
-**D71–D75 · T54–T55.** Test [view](../PrismFlow/Preview/MavPreviewView.swift) binding, hiding, resuming, detachment, and closure. Keep fill and display mirroring local to preview. Replay a 30 fps rear and 24 fps front camera. Verify each pair, primary time, and duration in offline and real-time runs. A rear-only snapshot must complete without front frames or composition.
+**D71–D75 · T54–T55.** Test [view](../PrismFlow/Preview/PFPreviewView.swift) binding, hiding, resuming, detachment, and closure. Keep fill and display mirroring local to preview. Replay a 30 fps rear and 24 fps front camera. Verify each pair, primary time, and duration in offline and real-time runs. A rear-only snapshot must complete without front frames or composition.
 
 In an iOS host, downsample 4K processing to 1080p preview, hide the view while recording, then stop recording while preview continues. Stress background transitions, source changes, seeks, recipe replacement, backlog cancellation, slow consumers, and late callbacks. Track history, output ordering, releases, and peak queues. Run a Release preflight and retain state traces, per-frame logs, preliminary timing, and open issues.
 
