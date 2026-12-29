@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1080" height="512" viewBox="0 0 1080 512" xml:lang="en" role="img">
+<title>Two rings, equal mean luminance</title>
+<desc>Each center has luminance 1. Only the second neighborhood contains bright samples.</desc>
+<rect width="1080" height="512" fill="#f8fafc"/>
+<g font-family="Helvetica Neue, Arial, sans-serif">
+<line x1="540.0" y1="25.0" x2="540.0" y2="483.0" stroke="#e5ebf3" stroke-width="1" />
+<text x="270.0" y="43.0" text-anchor="middle" fill="#102844" font-size="24" font-weight="600">A    Uniform gray</text>
+<circle cx="270" cy="250" r="0" fill="none" stroke="#a6b9ca" stroke-width="1.5" stroke-dasharray="5 5"/>
+<circle cx="270.0" cy="250.0" r="27" fill="#fff" stroke="#102844" stroke-width="1.5"/>
+<text x="270.0" y="255.6" text-anchor="middle" fill="#102844" font-size="16" font-weight="500">1.00</text>
+<circle cx="270" cy="250" r="86" fill="none" stroke="#a6b9ca" stroke-width="1.5" stroke-dasharray="5 5"/>
+<circle cx="356.0" cy="250.0" r="27" fill="#1b59bd" stroke="#1b59bd" stroke-width="1.5"/>
+<text x="356.0" y="255.6" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.45</text>
+<circle cx="330.8" cy="310.8" r="27" fill="#1b59bd" stroke="#1b59bd" stroke-width="1.5"/>
+<text x="330.8" y="316.4" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.45</text>
+<circle cx="270.0" cy="336.0" r="27" fill="#1b59bd" stroke="#1b59bd" stroke-width="1.5"/>
+<text x="270.0" y="341.6" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.45</text>
+<circle cx="209.2" cy="310.8" r="27" fill="#1b59bd" stroke="#1b59bd" stroke-width="1.5"/>
+<text x="209.2" y="316.4" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.45</text>
+<circle cx="184.0" cy="250.0" r="27" fill="#1b59bd" stroke="#1b59bd" stroke-width="1.5"/>
+<text x="184.0" y="255.6" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.45</text>
+<circle cx="209.2" cy="189.2" r="27" fill="#1b59bd" stroke="#1b59bd" stroke-width="1.5"/>
+<text x="209.2" y="194.8" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.45</text>
+<circle cx="270.0" cy="164.0" r="27" fill="#1b59bd" stroke="#1b59bd" stroke-width="1.5"/>
+<text x="270.0" y="169.6" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.45</text>
+<circle cx="330.8" cy="189.2" r="27" fill="#1b59bd" stroke="#1b59bd" stroke-width="1.5"/>
+<text x="330.8" y="194.8" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.45</text>
+<circle cx="270" cy="250" r="172" fill="none" stroke="#a6b9ca" stroke-width="1.5" stroke-dasharray="5 5"/>
+<circle cx="442.0" cy="250.0" r="27" fill="#1b59bd" stroke="#1b59bd" stroke-width="1.5"/>
+<text x="442.0" y="255.6" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.45</text>
+<circle cx="391.6" cy="371.6" r="27" fill="#1b59bd" stroke="#1b59bd" stroke-width="1.5"/>
+<text x="391.6" y="377.2" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.45</text>
+<circle cx="270.0" cy="422.0" r="27" fill="#1b59bd" stroke="#1b59bd" stroke-width="1.5"/>
+<text x="270.0" y="427.6" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.45</text>
+<circle cx="148.4" cy="371.6" r="27" fill="#1b59bd" stroke="#1b59bd" stroke-width="1.5"/>
+<text x="148.4" y="377.2" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.45</text>
+<circle cx="98.0" cy="250.0" r="27" fill="#1b59bd" stroke="#1b59bd" stroke-width="1.5"/>
+<text x="98.0" y="255.6" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.45</text>
+<circle cx="148.4" cy="128.4" r="27" fill="#1b59bd" stroke="#1b59bd" stroke-width="1.5"/>
+<text x="148.4" y="134.0" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.45</text>
+<circle cx="270.0" cy="78.0" r="27" fill="#1b59bd" stroke="#1b59bd" stroke-width="1.5"/>
+<text x="270.0" y="83.6" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.45</text>
+<circle cx="391.6" cy="128.4" r="27" fill="#1b59bd" stroke="#1b59bd" stroke-width="1.5"/>
+<text x="391.6" y="134.0" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.45</text>
+<text x="270.0" y="485.0" text-anchor="middle" fill="#1b59bd" font-size="20" font-weight="600">L = 0.45      C = 0.00      Output 0.86000</text>
+<text x="810.0" y="43.0" text-anchor="middle" fill="#102844" font-size="24" font-weight="600">B    Bright inner ring</text>
+<circle cx="810" cy="250" r="0" fill="none" stroke="#a6b9ca" stroke-width="1.5" stroke-dasharray="5 5"/>
+<circle cx="810.0" cy="250.0" r="27" fill="#fff" stroke="#102844" stroke-width="1.5"/>
+<text x="810.0" y="255.6" text-anchor="middle" fill="#102844" font-size="16" font-weight="500">1.00</text>
+<circle cx="810" cy="250" r="86" fill="none" stroke="#a6b9ca" stroke-width="1.5" stroke-dasharray="5 5"/>
+<circle cx="896.0" cy="250.0" r="27" fill="#be4c1b" stroke="#be4c1b" stroke-width="1.5"/>
+<text x="896.0" y="255.6" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.85</text>
+<circle cx="870.8" cy="310.8" r="27" fill="#be4c1b" stroke="#be4c1b" stroke-width="1.5"/>
+<text x="870.8" y="316.4" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.85</text>
+<circle cx="810.0" cy="336.0" r="27" fill="#be4c1b" stroke="#be4c1b" stroke-width="1.5"/>
+<text x="810.0" y="341.6" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.85</text>
+<circle cx="749.2" cy="310.8" r="27" fill="#be4c1b" stroke="#be4c1b" stroke-width="1.5"/>
+<text x="749.2" y="316.4" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.85</text>
+<circle cx="724.0" cy="250.0" r="27" fill="#be4c1b" stroke="#be4c1b" stroke-width="1.5"/>
+<text x="724.0" y="255.6" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.85</text>
+<circle cx="749.2" cy="189.2" r="27" fill="#be4c1b" stroke="#be4c1b" stroke-width="1.5"/>
+<text x="749.2" y="194.8" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.85</text>
+<circle cx="810.0" cy="164.0" r="27" fill="#be4c1b" stroke="#be4c1b" stroke-width="1.5"/>
+<text x="810.0" y="169.6" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.85</text>
+<circle cx="870.8" cy="189.2" r="27" fill="#be4c1b" stroke="#be4c1b" stroke-width="1.5"/>
+<text x="870.8" y="194.8" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.85</text>
+<circle cx="810" cy="250" r="172" fill="none" stroke="#a6b9ca" stroke-width="1.5" stroke-dasharray="5 5"/>
+<circle cx="982.0" cy="250.0" r="27" fill="#102844" stroke="#102844" stroke-width="1.5"/>
+<text x="982.0" y="255.6" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.05</text>
+<circle cx="931.6" cy="371.6" r="27" fill="#102844" stroke="#102844" stroke-width="1.5"/>
+<text x="931.6" y="377.2" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.05</text>
+<circle cx="810.0" cy="422.0" r="27" fill="#102844" stroke="#102844" stroke-width="1.5"/>
+<text x="810.0" y="427.6" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.05</text>
+<circle cx="688.4" cy="371.6" r="27" fill="#102844" stroke="#102844" stroke-width="1.5"/>
+<text x="688.4" y="377.2" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.05</text>
+<circle cx="638.0" cy="250.0" r="27" fill="#102844" stroke="#102844" stroke-width="1.5"/>
+<text x="638.0" y="255.6" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.05</text>
+<circle cx="688.4" cy="128.4" r="27" fill="#102844" stroke="#102844" stroke-width="1.5"/>
+<text x="688.4" y="134.0" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.05</text>
+<circle cx="810.0" cy="78.0" r="27" fill="#102844" stroke="#102844" stroke-width="1.5"/>
+<text x="810.0" y="83.6" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.05</text>
+<circle cx="931.6" cy="128.4" r="27" fill="#102844" stroke="#102844" stroke-width="1.5"/>
+<text x="931.6" y="134.0" text-anchor="middle" fill="#fff" font-size="16" font-weight="500">0.05</text>
+<text x="810.0" y="485.0" text-anchor="middle" fill="#be4c1b" font-size="20" font-weight="600">L = 0.45      C = 0.50      Output 0.95072</text>
+</g>
+</svg>
